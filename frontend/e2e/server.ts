@@ -84,10 +84,13 @@ export { expect };
 
 /** Nothing scrolls sideways, and nothing breaks the accessibility rules. */
 export async function fine(page: Page, where: string) {
-  // Contrast is measured at rest, not halfway through a fade.
+  // Contrast is measured at rest, not halfway through a fade, also on a screen that is only just loading.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.waitForLoadState("networkidle");
   await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
   const extra = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   expect(extra, `${where} scrolls sideways`).toBeLessThanOrEqual(0);
   const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+  await page.emulateMedia({ reducedMotion: null });
   expect(violations.map((v) => `${where}: ${v.id} ${v.nodes.map((n) => `${n.target} ${n.failureSummary}`).join(" | ")}`)).toEqual([]);
 }

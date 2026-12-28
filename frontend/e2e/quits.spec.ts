@@ -110,6 +110,35 @@ test("typing it, changing it, undoing it", async ({ page }) => {
   await expect(page.locator(".sum")).toHaveText("₹300");
 });
 
+test("quick changes don't trip over each other", async ({ page }) => {
+  const { url } = await group(page, FOUR);
+  await page.goto(url);
+  await page.getByLabel("Type it").click();
+  await page.getByLabel("What was it, and how much?").fill("Boat 1000");
+  await page.getByRole("button", { name: "Save ₹1,000" }).click();
+  // A server far away, and somebody in a hurry.
+  await page.route("**/api/v1/expenses/*", async (route) => {
+    if (route.request().method() === "PATCH") await new Promise((ok) => setTimeout(ok, 500));
+    await route.continue();
+  });
+  await page.getByRole("button", { name: /^Boat/ }).click();
+  const seam = page.getByRole("slider", { name: "Between You and Asha" });
+  await seam.focus();
+  for (const wanted of ["You ₹210, Asha ₹190", "You ₹220, Asha ₹180", "You ₹230, Asha ₹170"]) {
+    await page.keyboard.press("ArrowRight");
+    await expect(seam).toHaveAttribute("aria-valuetext", wanted);
+  }
+  await page.getByRole("button", { name: /You paid. Change/ }).click();
+  await face(page, "Meera").click();
+  await page.getByRole("button", { name: "Edit" }).click(); // waits for all of it
+  await page.getByLabel("What it was, and how much").fill("Ferry 1000");
+  await page.getByRole("button", { name: "Save ₹1,000" }).click();
+  await expect(page.getByText(/^Ferry, today/)).toBeVisible();
+  await expect(page.getByText(/just changed this/)).toHaveCount(0);
+  await expect(page.locator(".sum")).toHaveText("₹230");
+  await expect(page.getByRole("button", { name: /Meera paid. Change/ })).toBeVisible();
+});
+
 test("a sentence with more in it goes to Claude", async ({ page }) => {
   const { url } = await group(page, FOUR);
   script({ understand: [{ kind: "sentence", title: "Lunch", total: "750", payer: "Dev", items: [item("Biryani", 1, 300, "one", ["Rithvik"]), item("Meals", 1, 450, "one", ["Dev"])] }] });

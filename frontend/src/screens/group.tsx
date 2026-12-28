@@ -395,7 +395,6 @@ function Zoom({ photos, onClose }: { photos: string[]; onClose: () => void }) {
 // ---- one expense -------------------------------------------------------------------------------------------
 
 function Split({ g, me, names, all, cash, id, fresh_, go, home, fresh, children }: Ctx & { id: string; fresh_?: boolean; children: Show }) {
-  const qc = useQueryClient();
   const known = g.expenses.find((e) => e.id === id);
   const query = useQuery({ queryKey: ["group", g.id, "expense", id, g.version], queryFn: () => api<Expense>(`/expenses/${id}`), initialData: known });
   const e = query.data;
@@ -406,10 +405,26 @@ function Split({ g, me, names, all, cash, id, fresh_, go, home, fresh, children 
   const [said, setSaid] = useState("");
   const [zoom, setZoom] = useState(false);
   const [sure, setSure] = useState(false);
-  const took = async () => { await fresh(); setHand(undefined); };
-  const oops = (err: Error) => { toast.error(err.message); void took(); };
-  const change = useMutation({ mutationFn: (body: object) => api<Expense>(`/expenses/${id}`, { method: "PATCH", body: { version: e!.version, ...body } }), onSuccess: async (n) => { qc.setQueryData(["group", g.id, "expense", id, g.version], n); await took(); }, onError: oops });
-  const tell = useMutation({ mutationFn: () => api<{ say: string; expense: Expense }>(`/expenses/${id}/tell`, { body: { text } }), onSuccess: async (r) => { setSaid(r.say); setText(""); setLook(undefined); qc.setQueryData(["group", g.id, "expense", id, g.version], r.expense); await took(); } });
+  // Somebody's own changes wait for each other: each goes out with the version the one before came back with.
+  // Otherwise a second drag, faster than the server, would clash with the first.
+  const line = { id: `expense-${id}` }, version = useRef(0), moved = useRef<Record<number, number>>(undefined), going = useRef(0);
+  version.current = Math.max(version.current, e?.version ?? 0);
+  const took = async () => {
+    await fresh();
+    if (going.current) return;
+    moved.current = undefined;
+    setHand(undefined);
+  };
+  const oops = (err: Error) => { toast.error(err.message); };
+  const change = useMutation({
+    scope: line,
+    mutationFn: (body: object) => api<Expense>(`/expenses/${id}`, { method: "PATCH", body: { version: version.current, ...body } }),
+    onMutate: () => void going.current++,
+    onSuccess: (n) => { version.current = n.version; },
+    onError: oops,
+    onSettled: async () => { going.current--; await took(); },
+  });
+  const tell = useMutation({ scope: line, mutationFn: () => api<{ say: string; expense: Expense }>(`/expenses/${id}/tell`, { body: { text } }), onSuccess: async (r) => { version.current = r.expense.version; setSaid(r.say); setText(""); setLook(undefined); await took(); } });
   const drop = useMutation({
     mutationFn: () => api(`/expenses/${id}`, { method: "DELETE" }),
     onSuccess: async () => {
@@ -417,7 +432,7 @@ function Split({ g, me, names, all, cash, id, fresh_, go, home, fresh, children 
       await fresh();
       toast(`${e!.title} is removed`, { action: { label: "Bring back", onClick: () => void api(`/expenses/${id}/restore`, { method: "POST" }).then(fresh) } });
     },
-    onError: oops,
+    onError: (err) => { oops(err); void took(); },
   });
   const shares = useMemo(() => hand ?? (e ? sharesOf(e) : {}), [hand, e]);
   const payers = useMemo(() => (e ? payersOf(e) : []), [e]);
@@ -449,10 +464,14 @@ function Split({ g, me, names, all, cash, id, fresh_, go, home, fresh, children 
           setSaid("");
         },
         onShare: (a, b, v, done) => {
-          const next = { ...shares, [a]: v, [b]: shares[a]! + shares[b]! - v };
+          const now = moved.current ?? sharesOf(e), next = { ...now, [a]: v, [b]: now[a]! + now[b]! - v };
+          if (done) {
+            if (moved.current) change.mutate({ weights: next });
+            return;
+          }
+          moved.current = next;
           setHand(next);
           setSaid("");
-          if (done && hand) change.mutate({ weights: next });
         },
         bottom: paid ? (
           <><Hint>{day(e.at)}{e.by && `, added by ${e.by}`}</Hint><Actions><button type="button" className="big quiet" disabled={drop.isPending} onClick={() => drop.mutate()}>{fresh_ ? "Undo" : "Didn't happen"}</button><button type="button" className="big fill flex-1" onClick={home}>Done</button></Actions></>
@@ -469,7 +488,7 @@ function Split({ g, me, names, all, cash, id, fresh_, go, home, fresh, children 
             <Oops error={tell.error} />
             <Actions>
               <button type="button" className="big quiet" disabled={drop.isPending} onClick={() => (fresh_ || sure ? drop.mutate() : setSure(true))}>{fresh_ ? "Undo" : sure ? "Really remove" : "Remove"}</button>
-              {single && e.amount > 0 && !sure && <button type="button" className="big quiet" onClick={() => go({ at: "type", edit: e })}>Edit</button>}
+              {single && e.amount > 0 && !sure && <button type="button" className="big quiet" disabled={change.isPending || tell.isPending} onClick={() => go({ at: "type", edit: e })}>Edit</button>}
               <button type="button" className="big fill flex-1" onClick={home}>Done</button>
             </Actions>
           </>
