@@ -26,7 +26,9 @@ types:
 
 # Everything CI checks
 check:
-    cd backend && ruff check . && ruff format --check .
+    # CI uses the locked ruff, which can be newer than the dev shell's. NixOS can't run the wheel's binary.
+    cd backend && (uv run --frozen ruff --version >/dev/null 2>&1 && uv run --frozen ruff check . || ruff check .)
+    cd backend && (uv run --frozen ruff --version >/dev/null 2>&1 && uv run --frozen ruff format --check . || ruff format --check .)
     cd backend && QUITS_DEBUG=1 .venv/bin/python manage.py makemigrations --check --dry-run
     cd backend && .venv/bin/python -m pytest -q
     cd frontend && npm run build && npm test

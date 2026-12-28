@@ -97,7 +97,7 @@ def change(
     at: datetime | None = None,
     paid: Mapping[int, int] | None = None,
     shares: Mapping[int, int] | None = None,
-    bill: dict | None | type(...) = ...,
+    bill: dict | type(...) | None = ...,
 ) -> Expense:
     with transaction.atomic():
         now = Expense.objects.select_related("group").get(pk=expense.pk)  # as it is under the lock
