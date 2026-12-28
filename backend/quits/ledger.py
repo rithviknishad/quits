@@ -9,6 +9,7 @@ from django.utils import timezone
 from . import money
 from .models import Change, Expense, Group, Member, Part, User
 
+MANY_PEOPLE = 8  # beyond this, a group rarely does everything together
 MOST = 100_000_000_00  # ten crore: anything above is a slip of the finger
 
 
@@ -22,6 +23,29 @@ class Stale(Exception):
 
 def member_of(group: Group, user: User) -> Member:
     return group.members.get(user=user, left_at=None)
+
+
+def usual(group: Group, me: int) -> list[int] | None:
+    """Who normally shares things here, going by the last thirty. None when that is simply everybody.
+
+    In a flat of four that's everybody. In a group of twenty it's the few who were out together.
+    """
+    here = set(group.members.filter(left_at=None).values_list("pk", flat=True))
+    if len(here) <= 2:
+        return None
+    last = group.expenses.filter(deleted_at=None, kind=Expense.SPENT).prefetch_related("parts")[:30]
+    seen = [frozenset(p.member_id for p in e.parts.all() if p.share) & here for e in last]
+    seen = [s for s in seen if s]
+    if len(here) <= MANY_PEOPLE and len(seen) < 4:
+        return None  # too little to go by, and everybody is a fair guess
+    if not seen:
+        return [me]
+    if sum(s == here for s in seen) * 2 >= len(seen):
+        return None
+    # Something for one person is mostly somebody paying for somebody else. It says nothing about who goes out.
+    mine = [s for s in seen if me in s and len(s) > 1] or [frozenset([me])]
+    best = max(mine, key=lambda s: (mine.count(s), -mine.index(s)))  # the most common, or else the latest
+    return None if best == here else sorted(best)
 
 
 def record(group: Group, who: str, text: str, expense: Expense | None = None) -> None:

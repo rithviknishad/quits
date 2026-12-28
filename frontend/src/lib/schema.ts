@@ -743,6 +743,8 @@ export interface components {
             name: string;
             /** Amount */
             amount: number;
+            /** On */
+            on: string[];
         };
         /** ExpenseOut */
         ExpenseOut: {
@@ -797,6 +799,8 @@ export interface components {
             scans: components["schemas"]["ScanOut"][];
             /** Knocks */
             knocks: components["schemas"]["KnockSeen"][];
+            /** Usual */
+            usual: number[];
             /** Habits */
             habits: components["schemas"]["HabitOut"][];
         };
@@ -956,8 +960,33 @@ export interface components {
             /** Expense */
             expense: string;
         };
+        /** BillIn */
+        BillIn: {
+            /** Items */
+            items: components["schemas"]["LineIn"][];
+            /** Charges */
+            charges?: components["schemas"]["ChargeIn"][];
+        };
+        /** ChargeIn */
+        ChargeIn: {
+            /** Name */
+            name: string;
+            /** Amount */
+            amount: number;
+            /** On */
+            on?: string[];
+        };
         /** ExpenseIn */
         ExpenseIn: {
+            /** Shares */
+            shares?: {
+                [key: string]: number;
+            } | null;
+            bill?: components["schemas"]["BillIn"] | null;
+            /** Weights */
+            weights?: {
+                [key: string]: number;
+            } | null;
             /**
              * Title
              * @default
@@ -967,10 +996,6 @@ export interface components {
             amount: number;
             /** Payer */
             payer: number;
-            /** Weights */
-            weights: {
-                [key: string]: number;
-            };
             /** At */
             at?: string | null;
             /**
@@ -978,9 +1003,42 @@ export interface components {
              * @default
              */
             key: string;
+            /**
+             * Scan
+             * @default
+             */
+            scan: string;
+        };
+        /** LineIn */
+        LineIn: {
+            /** Name */
+            name: string;
+            /**
+             * Qty
+             * @default 1
+             */
+            qty: number;
+            /** Amount */
+            amount: number;
+            /** Who */
+            who: number[];
+            /**
+             * How
+             * @default hand
+             */
+            how: string;
         };
         /** ExpenseChange */
         ExpenseChange: {
+            /** Shares */
+            shares?: {
+                [key: string]: number;
+            } | null;
+            bill?: components["schemas"]["BillIn"] | null;
+            /** Weights */
+            weights?: {
+                [key: string]: number;
+            } | null;
             /** Version */
             version: number;
             /** Title */
@@ -989,10 +1047,6 @@ export interface components {
             amount?: number | null;
             /** Payer */
             payer?: number | null;
-            /** Weights */
-            weights?: {
-                [key: string]: number;
-            } | null;
             /** At */
             at?: string | null;
         };
@@ -1645,6 +1699,7 @@ export interface operations {
         parameters: {
             query: {
                 before: string;
+                find?: string;
             };
             header?: never;
             path: {

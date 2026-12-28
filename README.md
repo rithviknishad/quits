@@ -2,12 +2,13 @@
 
 Photograph the bill. The split comes up.
 
-![A question, a split, the line and being quits, with invented people](docs/phone.png)
+![A question, a split by dish, an expense by hand and the line, with invented people](docs/phone.png)
 
 - **Snap it.** Claude reads every line of the bill. Quits checks that the lines and the tax come to the total, and works out who pays what.
 - **It asks when it isn't sure.** "4 thalis, 5 of you. Who didn't have one?" Tap a face. After the same answer twice it stops asking.
-- **Say what's wrong.** "The gobi was only for me and Asha." The split changes.
-- **Or type it.** "Cab 640, Meera paid" is understood while you type.
+- **Change anything with a tap.** Tap a dish, tap who had it. Or say it: "The gobi was only for me and Asha."
+- **Everything works by hand too.** How much, what for, save. Type what somebody pays and the others share the rest. A switch in Settings turns Claude off altogether.
+- **It knows who usually comes along.** In a group of twenty it starts with the few who were out together, going by the last expenses.
 - **Settle up** with the fewest payments there can be. Then you're quits.
 - **Friends join with one tap.** They open the group's link and tap their name. No store, no email, no password.
 - **No ads,** no premium, no categories to pick.
@@ -60,6 +61,8 @@ Does it read well? `docker exec -i quits python manage.py try_reading < bill.jpg
 | `backend/quits/scans.py` | From a photo or a sentence to a saved expense |
 | `backend/quits/ledger.py` | Everything that changes money, and the history |
 | `frontend/src/stage/` | The table: one set of faces that moves between the line, the bill and the plate |
-| `frontend/src/screens/group.tsx` | Everything that happens at the table |
+| `frontend/src/screens/group.tsx` | The table's views: the line, questions about a photo, settling up |
+| `frontend/src/screens/by-hand.tsx`, `expense.tsx` | Adding by hand, and changing every part of an expense |
+| `frontend/src/lib/dishes.ts` | What happens to the total when a dish is changed. Pure functions |
 
 MIT. The interface uses [CARE UI](https://github.com/ohcnetwork/careui)'s components and tokens (MIT), copied into `frontend/src/components/ui` and `frontend/src/index.css`.

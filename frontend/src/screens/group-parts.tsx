@@ -14,6 +14,31 @@ export function crowd(g: Group, names: Names, also: number[] = [], most = 99): P
   return shown.map((m) => ({ id: m.id, name: names.get(m.id)!, seat: m.position, balance: m.balance }));
 }
 
+/** More people than faces can be told apart by: then their names are there to tap as well. */
+export const MANY = 8;
+export function Chips({ members, names, on, onTap, first = [] }: { members: Group["members"]; names: Names; on: number[]; onTap: (id: number) => void; first?: number[] }) {
+  const order = [...members].sort((a, b) => Number(first.includes(b.id)) - Number(first.includes(a.id)));
+  return (
+    <ul className="flex flex-wrap gap-2 px-1.5">
+      {order.map((m) => {
+        const lit = on.includes(m.id), colour = `var(--p${m.position % 12})`;
+        return <li key={m.id}><button type="button" aria-pressed={lit} onClick={() => onTap(m.id)} className={`flex min-h-10 items-center gap-2 rounded-full border-2 px-3.5 font-semibold ${lit ? "text-(--on-person)" : "text-soft-foreground"}`} style={{ borderColor: colour, background: lit ? colour : "transparent" }}>{names.get(m.id)}</button></li>;
+      })}
+    </ul>
+  );
+}
+
+/** The sets of people who most often share something here, for one tap instead of many. */
+export function circles(g: Group, here: number[]): number[][] {
+  const count = new Map<string, number>();
+  for (const e of g.expenses) {
+    if (e.kind !== "spent") continue;
+    const who = e.parts.filter((p) => p.share && here.includes(p.member)).map((p) => p.member).sort((a, b) => a - b);
+    if (who.includes(g.me) && who.length > 1 && who.length < here.length) count.set(who.join(), (count.get(who.join()) ?? 0) + 1);
+  }
+  return [...count].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k]) => k.split(",").map(Number));
+}
+
 export const payersOf = (e: Expense) => e.parts.filter((p) => p.paid).map((p) => p.member);
 export const sharesOf = (e: Expense) => Object.fromEntries(e.parts.filter((p) => p.share).map((p) => [p.member, p.share])) as Record<number, number>;
 
@@ -28,38 +53,6 @@ export function ExpenseRow({ e, g, names, onClick }: { e: Expense; g: Group; nam
   return (
     <Row onClick={onClick} dot={seat} title={e.title} detail={`${upper(who)} ${e.amount < 0 ? "received" : "paid"}${e.bill ? ", split by dish" : ""}`} value={money(e.amount, g.currency)} note={mine ? `your share ${money(mine, g.currency)}` : "you're not in it"} />
   );
-}
-
-/** What one person is paying for, and why. */
-export function why(e: Expense, id: number, names: Names, currency: string): string {
-  const name = names.get(id)!, share = e.parts.find((p) => p.member === id)?.share ?? 0;
-  if (!share) return `${name} had nothing on this one.`;
-  if (!e.bill) return `${name}: ${money(share, currency)}.`;
-  let own = 0;
-  const parts = e.bill.items
-    .filter((i) => i.who.includes(id))
-    .map((i) => {
-      own += i.amount / i.who.length;
-      return { text: `${i.name.toLowerCase()} ${money(Math.round(i.amount / i.who.length / 100) * 100, currency)}`, v: i.amount / i.who.length };
-    })
-    .sort((a, b) => b.v - a.v);
-  const shown = parts.slice(0, 6).map((p) => p.text), rest = Math.round((share - own) / 100) * 100;
-  if (parts.length > 6) shown.push(`${parts.length - 6} more`);
-  if (Math.abs(rest) >= 100) shown.push(rest > 0 ? `tax and charges ${money(rest, currency)}` : `discount ${money(-rest, currency)}`);
-  return `${name}: ${shown.join(", ")}.`;
-}
-
-/** How the split came about, in a sentence or two. */
-export function story(e: Expense, names: Names, all: string[]): string {
-  if (!e.bill) {
-    const shares = Object.values(sharesOf(e)), even = Math.max(...shares) - Math.min(...shares) <= 100;
-    return `${even ? "Split evenly between" : "Split by hand between"} ${people(Object.keys(sharesOf(e)).map((m) => names.get(+m)!), all)}.`;
-  }
-  const own = e.bill.items.filter((i) => ["asked", "said", "learned", "named"].includes(i.how));
-  const said = own.slice(0, 3).map((i) => `${i.name}: ${people(i.who.map((m) => names.get(m)!), all)}.`);
-  if (own.length > 3) said.push(`${own.length - 3} more dishes are somebody's own.`);
-  if (own.length < e.bill.items.length) said.push(own.length ? "The rest is shared." : "Shared by everyone.");
-  return `${said.join(" ")} Tap a face to see why.`;
 }
 
 async function copy(text: string, what: string) {

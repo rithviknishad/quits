@@ -4,6 +4,8 @@ Read `README.md` first. Rules that aren't obvious from the code:
 
 - **The model reads, the code counts.** A model never adds, splits or touches a balance. It returns what is printed; `decide.py` finds the doubts and `money.py` does every sum.
 - **Never save a doubtful value.** A change to `decide.py` needs a test for the case it opens and the case it closes. When in doubt, ask the person one question that can be answered with a tap.
+- **Nothing needs the AI.** Whatever Claude can do has a way by hand that is as short: the same faces, the same tap. A new AI feature comes with it, and every question can be skipped.
+- **Whatever changes can be undone,** with one message at a time (`id: "changed"`).
 - **Money is whole paise in integers.** No floats, no stored balances. Shares and payments always add up to the amount.
 - **Everything that changes money goes through `ledger.py`,** which also writes the history.
 - **Access goes through `Group.objects.of(user)`.** A new endpoint needs a line in `test_a_stranger_sees_nothing`. Not visible means 404, not 403.

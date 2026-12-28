@@ -917,6 +917,16 @@
        "type": "string"
       },
       "required": true
+     },
+     {
+      "in": "query",
+      "name": "find",
+      "schema": {
+       "default": "",
+       "title": "Find",
+       "type": "string"
+      },
+      "required": false
      }
     ],
     "responses": {
@@ -1904,11 +1914,19 @@
      "amount": {
       "title": "Amount",
       "type": "integer"
+     },
+     "on": {
+      "items": {
+       "type": "string"
+      },
+      "title": "On",
+      "type": "array"
      }
     },
     "required": [
      "name",
-     "amount"
+     "amount",
+     "on"
     ],
     "title": "ChargeOut",
     "type": "object"
@@ -2054,6 +2072,13 @@
       "title": "Knocks",
       "type": "array"
      },
+     "usual": {
+      "items": {
+       "type": "integer"
+      },
+      "title": "Usual",
+      "type": "array"
+     },
      "habits": {
       "items": {
        "$ref": "#/components/schemas/HabitOut"
@@ -2075,6 +2100,7 @@
      "more",
      "scans",
      "knocks",
+     "usual",
      "habits"
     ],
     "title": "GroupOut",
@@ -2502,8 +2528,98 @@
     "title": "ChangeOut",
     "type": "object"
    },
+   "BillIn": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/LineIn"
+      },
+      "maxItems": 80,
+      "minItems": 1,
+      "title": "Items",
+      "type": "array"
+     },
+     "charges": {
+      "items": {
+       "$ref": "#/components/schemas/ChargeIn"
+      },
+      "maxItems": 20,
+      "title": "Charges",
+      "type": "array"
+     }
+    },
+    "required": [
+     "items"
+    ],
+    "title": "BillIn",
+    "type": "object"
+   },
+   "ChargeIn": {
+    "properties": {
+     "name": {
+      "maxLength": 60,
+      "title": "Name",
+      "type": "string"
+     },
+     "amount": {
+      "title": "Amount",
+      "type": "integer"
+     },
+     "on": {
+      "items": {
+       "type": "string"
+      },
+      "title": "On",
+      "type": "array"
+     }
+    },
+    "required": [
+     "name",
+     "amount"
+    ],
+    "title": "ChargeIn",
+    "type": "object"
+   },
    "ExpenseIn": {
     "properties": {
+     "shares": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "type": "integer"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Shares"
+     },
+     "bill": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/BillIn"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "weights": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "type": "number"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Weights"
+     },
      "title": {
       "default": "",
       "maxLength": 80,
@@ -2517,13 +2633,6 @@
      "payer": {
       "title": "Payer",
       "type": "integer"
-     },
-     "weights": {
-      "additionalProperties": {
-       "type": "number"
-      },
-      "title": "Weights",
-      "type": "object"
      },
      "at": {
       "anyOf": [
@@ -2542,18 +2651,101 @@
       "maxLength": 80,
       "title": "Key",
       "type": "string"
+     },
+     "scan": {
+      "default": "",
+      "title": "Scan",
+      "type": "string"
      }
     },
     "required": [
      "amount",
-     "payer",
-     "weights"
+     "payer"
     ],
     "title": "ExpenseIn",
     "type": "object"
    },
+   "LineIn": {
+    "properties": {
+     "name": {
+      "maxLength": 60,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+     },
+     "qty": {
+      "default": 1,
+      "maximum": 999,
+      "minimum": 1,
+      "title": "Qty",
+      "type": "integer"
+     },
+     "amount": {
+      "title": "Amount",
+      "type": "integer"
+     },
+     "who": {
+      "items": {
+       "type": "integer"
+      },
+      "title": "Who",
+      "type": "array"
+     },
+     "how": {
+      "default": "hand",
+      "maxLength": 10,
+      "title": "How",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "amount",
+     "who"
+    ],
+    "title": "LineIn",
+    "type": "object"
+   },
    "ExpenseChange": {
     "properties": {
+     "shares": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "type": "integer"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Shares"
+     },
+     "bill": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/BillIn"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "weights": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "type": "number"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Weights"
+     },
      "version": {
       "title": "Version",
       "type": "integer"
@@ -2591,20 +2783,6 @@
        }
       ],
       "title": "Payer"
-     },
-     "weights": {
-      "anyOf": [
-       {
-        "additionalProperties": {
-         "type": "number"
-        },
-        "type": "object"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Weights"
      },
      "at": {
       "anyOf": [

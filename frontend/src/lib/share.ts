@@ -12,3 +12,16 @@ export function split(amount: number, weights: Record<number, number>, first?: n
   parts.slice(0, left).forEach((p) => p.whole++);
   return Object.fromEntries(parts.map((p) => [p.k, p.whole * unit]));
 }
+
+/**
+ * Some people's amounts are typed in, and the others share what is left. `left` is what doesn't fit: above
+ * zero it isn't anybody's yet, below zero the typed amounts are more than the total.
+ */
+export function fill(amount: number, weights: Record<number, number>, typed: Record<number, number>, first?: number): { shares: Record<number, number>; left: number } {
+  const inside = Object.keys(weights).map(Number).filter((id) => weights[id]! > 0);
+  const set = Object.fromEntries(inside.filter((id) => typed[id] !== undefined).map((id) => [id, typed[id]!]));
+  const free = Object.fromEntries(inside.filter((id) => typed[id] === undefined).map((id) => [id, weights[id]!]));
+  const left = amount - Object.values(set).reduce((a, b) => a + b, 0);
+  if (Object.keys(free).length && left >= 0) return { shares: { ...set, ...split(left, free, first) }, left: 0 };
+  return { shares: set, left };
+}

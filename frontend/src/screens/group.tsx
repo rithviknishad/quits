@@ -1,53 +1,22 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUp, Camera, ChevronDown, CloudOff, Image as ImageIcon, Pencil, ReceiptText, Users, X } from "lucide-react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Camera, ChevronDown, CloudOff, Image as ImageIcon, Pencil, Plus, ReceiptText, Users } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Link, useLocation, useSearchParams } from "wouter";
 import { Busy, Oops, Trouble } from "@/components/page";
-import { api, ApiError, photoUrl, type Expense, type Group as GroupT, type Me, type Scan } from "@/lib/api";
-import { day, lower, money, people, upper } from "@/lib/format";
+import { paise, plain } from "@/lib/amount";
+import { api, ApiError, photoUrl, type Expense, type Me, type Scan } from "@/lib/api";
+import { giving, lower, money, people, upper } from "@/lib/format";
 import { remember } from "@/lib/last";
-import { parse } from "@/lib/parse";
 import { fromFile, type Shot } from "@/lib/photos";
 import * as queue from "@/lib/queue";
-import { split } from "@/lib/share";
 import { useGroup } from "@/lib/use-group";
-import { stretch, type Scene } from "@/stage/stage";
-import { Place, useTable, type TableHandle } from "@/stage/table";
-import { crowd, ExpenseRow, Invite, payersOf, sharesOf, story, why, type Names } from "./group-parts";
-
-type View =
-  | { at: "line" }
-  | { at: "type"; edit?: Expense }
-  | { at: "parts"; shots: Shot[] }
-  | { at: "sent"; key: string }
-  | { at: "scan"; scan: Scan; lines?: boolean }
-  | { at: "expense"; id: string; fresh?: boolean }
-  | { at: "settle" };
-
-interface Ctx {
-  g: GroupT;
-  me: Me;
-  names: Names;
-  /** Everybody still in the group, by the name they have on screen. */
-  all: string[];
-  cash: (paise: number) => string;
-  go: (view: View) => void;
-  home: () => void;
-  fresh: () => Promise<unknown>;
-}
-
-/** What a view puts on the screen. The table in the middle is always the same one. */
-interface Frame {
-  bar: ReactNode;
-  small: ReactNode;
-  sum: string;
-  scene: Scene;
-  onTap?: (id: number) => void;
-  onShare?: (id: number, next: number, amount: number, done: boolean) => void;
-  onPaper?: () => void;
-  bottom: ReactNode;
-}
+import type { Scene } from "@/stage/stage";
+import { useTable, type TableHandle } from "@/stage/table";
+import { ByHand } from "./by-hand";
+import { DishView, Split } from "./expense";
+import { Actions, Bar, Hint, Say, Screen, Sum, useUrl, Word, Zoom, type Ctx, type Frame, type Show, type View } from "./frame";
+import { Chips, crowd, ExpenseRow, Invite, MANY } from "./group-parts";
 
 export function Group({ id, me }: { id: string; me: Me }) {
   const qc = useQueryClient();
@@ -69,6 +38,8 @@ export function Group({ id, me }: { id: string; me: Me }) {
     return () => removeEventListener("popstate", back);
   }, []);
   const go = useCallback((next: View) => {
+    // An Undo belongs to what was just done, not to the next thing.
+    if (next.at !== "line" && next.at !== "expense") toast.dismiss("changed");
     if (next.at !== "line" && !depth.current) {
       depth.current = 1;
       history.pushState(history.state, "");
@@ -99,43 +70,16 @@ export function Group({ id, me }: { id: string; me: Me }) {
   const show = (f: Frame) => <Screen frame={f} table={table} />;
   switch (view.at) {
     case "line": return <Line {...ctx}>{show}</Line>;
-    case "type": return <Type {...ctx} edit={view.edit} key={view.edit?.id}>{show}</Type>;
+    case "hand": return <ByHand {...ctx} edit={view.edit} scan={view.scan} key={view.edit?.id}>{show}</ByHand>;
     case "parts": return <Parts {...ctx} shots={view.shots}>{show}</Parts>;
     case "sent": return <Sent {...ctx} id={view.key} key={view.key}>{show}</Sent>;
     case "scan": return <Asking {...ctx} scan={view.scan} lines={view.lines} table={table} key={view.scan.id}>{show}</Asking>;
     case "expense": return <Split {...ctx} id={view.id} fresh_={view.fresh} key={view.id}>{show}</Split>;
+    case "dish": return <DishView {...ctx} id={view.id} n={view.n} charge={view.charge}>{show}</DishView>;
     case "settle": return <Settle {...ctx} table={table}>{show}</Settle>;
+    case "pay": return <Pay {...ctx}>{show}</Pay>;
   }
 }
-
-type Show = (f: Frame) => ReactNode;
-
-function Screen({ frame, table }: { frame: Frame; table: TableHandle }) {
-  return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]">
-      <div className="flex min-h-11 items-center gap-1 px-1.5">{frame.bar}</div>
-      <div className="px-1.5 pt-3 short:pt-1" aria-live="polite">
-        <p className="text-soft-foreground truncate text-lg font-medium">{frame.small}</p>
-        <p className="sum" style={{ fontStretch: stretch(frame.sum.length) }}>{frame.sum}</p>
-      </div>
-      <div className="mx-auto w-full max-w-[min(100%,46svh)] short:max-w-[42svh]"><Place table={table} scene={frame.scene} onTap={frame.onTap} onShare={frame.onShare} onPaper={frame.onPaper} /></div>
-      <div className="arrive flex flex-1 flex-col gap-3 pt-2 short:gap-2 short:pt-0">{frame.bottom}</div>
-    </main>
-  );
-}
-
-const Actions = ({ children }: { children: ReactNode }) => <div className="bg-background sticky bottom-0 z-10 mt-auto flex gap-2 pt-2 pb-[max(0.25rem,env(safe-area-inset-bottom))]">{children}</div>;
-const Say = ({ children }: { children: ReactNode }) => <p className="px-1.5 text-xl leading-snug font-semibold">{children}</p>;
-const Hint = ({ children }: { children: ReactNode }) => <p className="text-soft-foreground px-1.5 text-[0.9375rem] leading-normal">{children}</p>;
-const Close = ({ onClick, label = "Close" }: { onClick: () => void; label?: string }) => (
-  <button type="button" aria-label={label} onClick={onClick} className="bg-muted-background ml-auto grid size-11 shrink-0 place-items-center rounded-full"><X className="size-5" /></button>
-);
-const Bar = ({ title, onClose, children }: { title: string; onClose: () => void; children?: ReactNode }) => (
-  <><span className="min-w-0 flex-1 truncate font-semibold">{title}</span>{children}<Close onClick={onClose} /></>
-);
-const Word = ({ children, on, onClick, label }: { children: ReactNode; on?: boolean; onClick: () => void; label?: string }) => (
-  <button type="button" aria-pressed={on} aria-label={label} onClick={onClick} className={`rounded-lg px-2.5 py-1 font-semibold ${on ? "bg-foreground text-background" : "bg-muted-background"}`}>{children}</button>
-);
 
 // ---- the line: who gets back, who owes ---------------------------------------------------------------------
 
@@ -200,13 +144,13 @@ function Line({ g, me, names, cash, go, fresh, children }: Ctx & { children: Sho
           </div>
         )}
         <Actions>
-          {me.reads && (
+          {me.reads ? (
             <>
               <Pick className="big fill flex-1" onFiles={snap} camera><Camera className="size-5.5" /> Snap a bill</Pick>
-              <Pick className="big quiet w-14 px-0" onFiles={snap} label="Choose photos"><ImageIcon className="size-5.5" /></Pick>
+              <Pick className="big quiet small w-19" onFiles={snap} label="Photos"><ImageIcon className="size-5" /> Photos</Pick>
+              <button type="button" className="big quiet small w-19" onClick={() => go({ at: "hand" })}><Pencil className="size-5" /> By hand</button>
             </>
-          )}
-          <button type="button" className={me.reads ? "big quiet w-14 px-0" : "big fill flex-1"} aria-label="Type it" onClick={() => go({ at: "type" })}><Pencil className="size-5" />{!me.reads && " Type an expense"}</button>
+          ) : <button type="button" className="big fill flex-1" onClick={() => go({ at: "hand" })}><Plus className="size-5.5" /> Add an expense</button>}
         </Actions>
       </>
     ),
@@ -226,17 +170,6 @@ function Pick({ onFiles, camera, label, className, children }: { onFiles: (f: Fi
 }
 
 // ---- from a photo to a split -------------------------------------------------------------------------------
-
-function useUrl(blob?: Blob) {
-  const [url, setUrl] = useState<string>();
-  useEffect(() => {
-    if (!blob) return setUrl(undefined);
-    const u = URL.createObjectURL(blob);
-    setUrl(u);
-    return () => URL.revokeObjectURL(u);
-  }, [blob]);
-  return url;
-}
 
 function Parts({ g, names, shots, go, home, children }: Ctx & { shots: Shot[]; children: Show }) {
   const photo = useUrl(shots[0]?.blob);
@@ -272,8 +205,8 @@ function Sent({ g, names, id, go, home, fresh, children }: Ctx & { id: string; c
     bottom: stuck ? (
       <>
         <Say>{found.error ?? "There's no connection right now."}</Say>
-        <Hint>{found.error ? "Throw it away and try again, or type it." : "It goes out by itself the next time Quits is open with a connection."}</Hint>
-        <Actions><button type="button" className="big quiet" onClick={() => void queue.remove(id).then(home)}>Throw away</button><button type="button" className="big fill flex-1" onClick={() => (found.error ? go({ at: "type" }) : home())}>{found.error ? "Type it" : "OK"}</button></Actions>
+        <Hint>{found.error ? "Throw it away and try again, or do it by hand." : "It goes out by itself the next time Quits is open with a connection."}</Hint>
+        <Actions><button type="button" className="big quiet" onClick={() => void queue.remove(id).then(home)}>Throw away</button><button type="button" className="big fill flex-1" onClick={() => (found.error ? go({ at: "hand" }) : home())}>{found.error ? "Do it by hand" : "OK"}</button></Actions>
       </>
     ) : (
       <><Hint>You can put the phone away. If there's a question, it waits here.</Hint><Actions><button type="button" className="big quiet flex-1" onClick={home}>Back to the group</button></Actions></>
@@ -293,7 +226,8 @@ function Asking({ g, names, all, cash, scan: first, lines, table, go, home, fres
   const scene = useMemo<Scene>(
     () => ({
       at: "bill", currency: g.currency, people: crowd(g, names), photo, words: scan.text, reading: reveal || scan.state === "reading",
-      ...(q?.kind === "who" && { lit: pick, ticket: { name: q.name, amount: q.amount } }),
+      ...((q?.kind === "who" || q?.kind === "there") && { lit: pick }),
+      ...(q?.kind === "who" && { ticket: { name: q.name, amount: q.amount } }),
     }),
     [g, names, photo, scan, q, pick, reveal],
   );
@@ -331,6 +265,7 @@ function Asking({ g, names, all, cash, scan: first, lines, table, go, home, fres
   });
   const again = useMutation({ mutationFn: () => api<Scan>(`/scans/${scan.id}/retry`, { method: "POST" }), onSuccess: (s) => { setScan(s); setPick(s.question?.pick ?? []); if (s.state === "saved") void land(s, []); } });
   const drop = useMutation({ mutationFn: () => api(`/scans/${scan.id}`, { method: "DELETE" }), onSuccess: () => { void fresh(); home(); } });
+  const tap = (id: number) => void ((q?.kind === "who" || q?.kind === "there") && !say.isPending && setPick((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id])));
   const sum = scan.lines.reduce((t, l) => t + Number(l.amount), 0);
 
   let small: ReactNode = scan.title || "New expense", bottom: ReactNode;
@@ -345,21 +280,29 @@ function Asking({ g, names, all, cash, scan: first, lines, table, go, home, fres
     bottom = (
       <>
         <Say>{scan.error || "I couldn't read that."}</Say>
+        {!!scan.photos.length && <Hint>By hand, the photo stays with the expense.</Hint>}
         <Oops error={again.error ?? drop.error} />
-        <Actions><button type="button" className="big quiet" disabled={drop.isPending} onClick={() => drop.mutate()}>Throw away</button><button type="button" className="big quiet" onClick={() => go({ at: "type" })}>Type it</button><button type="button" className="big fill flex-1" disabled={again.isPending} onClick={() => again.mutate()}>{again.isPending ? "Reading…" : "Try again"}</button></Actions>
+        <Actions><button type="button" className="big quiet" disabled={drop.isPending} onClick={() => drop.mutate()}>Throw away</button><button type="button" className="big quiet" disabled={again.isPending} onClick={() => again.mutate()}>{again.isPending ? "Reading…" : "Try again"}</button><button type="button" className="big fill flex-1" onClick={() => go({ at: "hand", scan })}>Do it by hand</button></Actions>
       </>
     );
   } else {
+    const faces = q.kind === "who" || q.kind === "there";
     small = q.left > 1 ? `I have ${q.left} questions` : "I have one question";
     const chosen = all.filter((n) => pick.some((p) => names.get(p) === n));
     bottom = (
       <>
         <Say>{q.title}</Say>
         <Hint>{q.detail}</Hint>
+        <p className="flex flex-wrap gap-2 px-1.5">
+          {faces && <Word on={pick.length === all.length} onClick={() => setPick(pick.length === all.length ? [] : g.members.filter((m) => !m.left).map((m) => m.id))}>Everyone</Word>}
+          <Word onClick={() => say.mutate({ value: "mine" })}>I'll do it myself</Word>
+        </p>
+        {faces && all.length > MANY && <Chips members={g.members.filter((m) => !m.left)} names={names} on={pick} onTap={tap} first={[...(q.pick ?? []), ...g.usual]} />}
         {q.kind === "tell" && <textarea aria-label="Who had what?" rows={2} value={text} onChange={(e) => setText(e.target.value)} placeholder={`I had the dosa, ${all.find((n) => n !== "You") ?? "Asha"} the pongal, the rest is shared`} className="border-input placeholder:text-placeholder-foreground rounded-2xl border bg-transparent px-4 py-3" />}
         <Oops error={say.error} />
         <Actions>
-          {q.kind === "who" && <button type="button" className="big fill flex-1" disabled={!pick.length || say.isPending} onClick={() => say.mutate({ who: pick })}>{pick.length ? `${upper(people(chosen, all))}${pick.length > 1 ? `, ${cash(Math.round(q.amount / pick.length / 100) * 100)} each` : ""}` : "Tap at least one face"}</button>}
+          {q.kind === "there" && <button type="button" className="big fill flex-1" disabled={!pick.length || say.isPending} onClick={() => say.mutate({ who: pick })}>{pick.length ? upper(people(chosen, all)) : "Tap at least one face"}</button>}
+          {q.kind === "who" && <button type="button" className="big fill flex-1" disabled={!pick.length || say.isPending} onClick={() => say.mutate({ who: pick })}>{pick.length ? giving(chosen, all, cash(Math.round(q.amount / pick.length / 100) * 100)) : "Tap at least one face"}</button>}
           {q.kind === "tell" && <><button type="button" className="big quiet" disabled={say.isPending} onClick={() => say.mutate({})}>One by one</button><button type="button" className="big fill flex-1" disabled={!text.trim() || say.isPending} onClick={() => say.mutate({ text })}>{say.isPending ? "Thinking…" : "Split it"}</button></>}
           {q.options.map((o) => <button key={o.value} type="button" className="big quiet flex-1" disabled={say.isPending} onClick={() => say.mutate({ value: o.value })}>{o.label}</button>)}
         </Actions>
@@ -371,214 +314,16 @@ function Asking({ g, names, all, cash, scan: first, lines, table, go, home, fres
       {children({
         bar: <Bar title={g.name} onClose={home}>{q && <button type="button" onClick={() => drop.mutate()} disabled={drop.isPending} className="text-soft-foreground h-11 px-3 text-sm font-semibold">Throw away</button>}</Bar>,
         small, sum: cash(scan.total || sum), scene, bottom, onPaper: photo ? () => setZoom(true) : undefined,
-        onTap: (id) => q?.kind === "who" && !say.isPending && setPick((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id])),
+        onTap: tap,
       })}
       {zoom && <Zoom photos={scan.photos} onClose={() => setZoom(false)} />}
     </>
   );
 }
 
-function Zoom({ photos, onClose }: { photos: string[]; onClose: () => void }) {
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    addEventListener("keydown", key);
-    return () => removeEventListener("keydown", key);
-  }, [onClose]);
-  return (
-    <div role="dialog" aria-modal="true" aria-label="The bill" className="fixed inset-0 z-50 overflow-auto bg-black">
-      <button type="button" autoFocus aria-label="Close the photo" onClick={onClose} className="fixed top-[max(1rem,env(safe-area-inset-top))] right-4 z-10 grid size-12 place-items-center rounded-full bg-white text-black"><X className="size-6" /></button>
-      {photos.map((p) => <img key={p} src={photoUrl(p)} alt="The bill" className="mx-auto w-full max-w-2xl" />)}
-    </div>
-  );
-}
-
-// ---- one expense -------------------------------------------------------------------------------------------
-
-function Split({ g, me, names, all, cash, id, fresh_, go, home, fresh, children }: Ctx & { id: string; fresh_?: boolean; children: Show }) {
-  const known = g.expenses.find((e) => e.id === id);
-  const query = useQuery({ queryKey: ["group", g.id, "expense", id, g.version], queryFn: () => api<Expense>(`/expenses/${id}`), initialData: known });
-  const e = query.data;
-  const [look, setLook] = useState<number>();
-  const [choosing, setChoosing] = useState(false);
-  const [hand, setHand] = useState<Record<number, number>>();
-  const [text, setText] = useState("");
-  const [said, setSaid] = useState("");
-  const [zoom, setZoom] = useState(false);
-  const [sure, setSure] = useState(false);
-  // Somebody's own changes wait for each other: each goes out with the version the one before came back with.
-  // Otherwise a second drag, faster than the server, would clash with the first.
-  const line = { id: `expense-${id}` }, version = useRef(0), moved = useRef<Record<number, number>>(undefined), going = useRef(0);
-  version.current = Math.max(version.current, e?.version ?? 0);
-  const took = async () => {
-    await fresh();
-    if (going.current) return;
-    moved.current = undefined;
-    setHand(undefined);
-  };
-  const oops = (err: Error) => { toast.error(err.message); };
-  const change = useMutation({
-    scope: line,
-    mutationFn: (body: object) => api<Expense>(`/expenses/${id}`, { method: "PATCH", body: { version: version.current, ...body } }),
-    onMutate: () => void going.current++,
-    onSuccess: (n) => { version.current = n.version; },
-    onError: oops,
-    onSettled: async () => { going.current--; await took(); },
-  });
-  const tell = useMutation({ scope: line, mutationFn: () => api<{ say: string; expense: Expense }>(`/expenses/${id}/tell`, { body: { text } }), onSuccess: async (r) => { version.current = r.expense.version; setSaid(r.say); setText(""); setLook(undefined); await took(); } });
-  const drop = useMutation({
-    mutationFn: () => api(`/expenses/${id}`, { method: "DELETE" }),
-    onSuccess: async () => {
-      home();
-      await fresh();
-      toast(`${e!.title} is removed`, { action: { label: "Bring back", onClick: () => void api(`/expenses/${id}/restore`, { method: "POST" }).then(fresh) } });
-    },
-    onError: (err) => { oops(err); void took(); },
-  });
-  const shares = useMemo(() => hand ?? (e ? sharesOf(e) : {}), [hand, e]);
-  const payers = useMemo(() => (e ? payersOf(e) : []), [e]);
-  const single = payers.length === 1;
-  const paid = e?.kind === "payment";
-  const scene = useMemo<Scene>(() => {
-    const folk = crowd(g, names, e?.parts.map((p) => p.member) ?? []);
-    if (paid) return { at: "line", currency: g.currency, people: folk, pay: { payer: payers[0]!, to: +Object.keys(shares)[0]! } };
-    return { at: "plate", currency: g.currency, people: folk, amount: e?.amount ?? 0, title: e?.title ?? "", shares, payers, marked: look, choosing, handles: (e?.amount ?? 0) > 0 };
-  }, [g, names, e, shares, payers, look, choosing, paid]);
-  if (query.isError && !e) return <Trouble error={query.error} />;
-  if (!e) return <Busy />;
-  const watched = look ?? g.me, theirs = shares[watched] ?? 0;
-  const who = people(payers.map((p) => names.get(p)!), all);
-  return (
-    <>
-      {children({
-        bar: (
-          <Bar title={fresh_ ? g.name : `${e.title}, ${day(e.at).toLowerCase()}`} onClose={home}>
-            {!!e.photos.length && <button type="button" aria-label="Show the bill" onClick={() => setZoom(true)} className="grid size-11 place-items-center rounded-full"><ReceiptText className="size-5.5" /></button>}
-          </Bar>
-        ),
-        small: paid ? `${upper(who)} paid ${lower(names.get(+Object.keys(shares)[0]!) ?? "")}` : watched === g.me ? "Your share" : `${names.get(watched)}'s share`,
-        sum: cash(paid ? e.amount : theirs),
-        scene,
-        onTap: paid ? undefined : (m) => {
-          if (choosing) { setChoosing(false); change.mutate({ payer: m }); return; }
-          setLook(look === m ? undefined : m);
-          setSaid("");
-        },
-        onShare: (a, b, v, done) => {
-          const now = moved.current ?? sharesOf(e), next = { ...now, [a]: v, [b]: now[a]! + now[b]! - v };
-          if (done) {
-            if (moved.current) change.mutate({ weights: next });
-            return;
-          }
-          moved.current = next;
-          setHand(next);
-          setSaid("");
-        },
-        bottom: paid ? (
-          <><Hint>{day(e.at)}{e.by && `, added by ${e.by}`}</Hint><Actions><button type="button" className="big quiet" disabled={drop.isPending} onClick={() => drop.mutate()}>{fresh_ ? "Undo" : "Didn't happen"}</button><button type="button" className="big fill flex-1" onClick={home}>Done</button></Actions></>
-        ) : (
-          <>
-            <p className="px-1.5 text-lg">{fresh_ && <b className="font-semibold">Saved. </b>}{single ? <Word on={choosing} label={`${upper(who)} paid. Change who paid`} onClick={() => setChoosing(!choosing)}>{upper(who)}</Word> : upper(who)} {e.amount < 0 ? "received it." : "paid."}</p>
-            <div aria-live="polite"><Hint>{choosing ? "Tap the face of whoever paid." : tell.isPending ? "Thinking…" : hand ? "Let go when it's right." : look !== undefined ? why(e, look, names, g.currency) : said || story(e, names, all)}</Hint></div>
-            {me.reads && (
-              <form className="flex gap-2" onSubmit={(ev) => { ev.preventDefault(); if (text.trim()) tell.mutate(); }}>
-                <input aria-label="Say what's wrong" value={text} maxLength={500} onChange={(ev) => setText(ev.target.value)} placeholder="Something wrong? Just say it" enterKeyHint="send" className="border-input placeholder:text-placeholder-foreground h-12 min-w-0 flex-1 rounded-2xl border bg-transparent px-4" />
-                <button aria-label="Send" disabled={!text.trim() || tell.isPending} className="big quiet size-12 min-h-0 px-0"><ArrowUp className="size-5" /></button>
-              </form>
-            )}
-            <Oops error={tell.error} />
-            <Actions>
-              <button type="button" className="big quiet" disabled={drop.isPending} onClick={() => (fresh_ || sure ? drop.mutate() : setSure(true))}>{fresh_ ? "Undo" : sure ? "Really remove" : "Remove"}</button>
-              {single && e.amount > 0 && !sure && <button type="button" className="big quiet" disabled={change.isPending || tell.isPending} onClick={() => go({ at: "type", edit: e })}>Edit</button>}
-              <button type="button" className="big fill flex-1" onClick={home}>Done</button>
-            </Actions>
-          </>
-        ),
-      })}
-      {zoom && <Zoom photos={e.photos} onClose={() => setZoom(false)} />}
-    </>
-  );
-}
-
-// ---- typing it ---------------------------------------------------------------------------------------------
-
-function Type({ g, me, names, all, cash, edit, go, home, fresh, children }: Ctx & { edit?: Expense; children: Show }) {
-  const here = useMemo(() => g.members.filter((m) => !m.left || (edit && edit.parts.some((p) => p.member === m.id))), [g, edit]);
-  const everyone = useMemo(() => Object.fromEntries(here.filter((m) => !m.left).map((m) => [m.id, 1])) as Record<number, number>, [here]);
-  const [line, setLine] = useState(edit ? `${edit.title} ${edit.amount / 100}` : "");
-  const [weights, setWeights] = useState<Record<number, number>>(edit ? sharesOf(edit) : everyone);
-  const [payer, setPayer] = useState(edit ? payersOf(edit)[0]! : g.me);
-  const [choosing, setChoosing] = useState(false);
-  const [touched, setTouched] = useState(!!edit);
-  const said = useMemo(() => parse(line, here, g.me), [line, here, g.me]);
-  const before = useRef(said);
-  const type = (text: string) => {
-    const now = parse(text, here, g.me);
-    setLine(text);
-    // Typed words win only when they change, so taps are kept.
-    if (now.payer !== before.current.payer) setPayer(now.payer ?? g.me);
-    if (String(now.out) !== String(before.current.out)) {
-      const left = Object.fromEntries(Object.keys(everyone).filter((id) => !now.out?.includes(+id)).map((id) => [id, 1]));
-      setWeights(Object.keys(left).length ? left : everyone);
-    }
-    before.current = now;
-  };
-  // Without an amount the plate shows who is in, in equal slices.
-  const shares = useMemo(() => split(said.amount || 100_00 * Object.keys(weights).length, weights, payer), [said.amount, weights, payer]);
-  const inside = here.filter((m) => weights[m.id]! > 0), even = new Set(inside.map((m) => weights[m.id])).size < 2;
-  const scene = useMemo<Scene>(() => ({ at: "plate", currency: g.currency, people: crowd(g, names, edit?.parts.map((p) => p.member)), amount: said.amount, title: said.title, shares, payers: [payer], choosing, handles: said.amount > 0 }), [g, names, said, shares, payer, choosing, edit]);
-  const ask = !said.sure && !touched && me.reads && !edit;
-  const change = useMutation({
-    mutationFn: () => api<Expense>(`/expenses/${edit!.id}`, { method: "PATCH", body: { version: edit!.version, title: said.title || edit!.title, amount: said.amount, payer, weights: shares } }),
-    onSuccess: async () => { await fresh(); go({ at: "expense", id: edit!.id }); },
-  });
-  const save = async () => {
-    if (!said.amount) return;
-    if (edit) return change.mutate();
-    if (ask) return go({ at: "sent", key: await queue.add({ group: g.id, kind: "sentence", text: line.trim() }) });
-    const title = said.title || "Something";
-    const key = await queue.add({ group: g.id, kind: "expense", body: { title, amount: said.amount, payer, weights: even ? weights : shares } });
-    home();
-    toast(`${title}, ${cash(said.amount)}`, {
-      action: {
-        label: "Undo",
-        onClick: () => void (async () => {
-          const done = queue.peek().done[key];
-          if (done && "expense" in done) await api(`/expenses/${done.expense.id}`, { method: "DELETE" });
-          else await queue.remove(key);
-          await fresh();
-        })().catch((e: Error) => toast.error(e.message)),
-      },
-    });
-  };
-  const touch = (w: Record<number, number>) => { setWeights(w); setTouched(true); };
-  return children({
-    bar: <Bar title={edit ? `Edit ${edit.title}` : g.name} onClose={edit ? () => go({ at: "expense", id: edit.id }) : home} />,
-    small: <label htmlFor="line">{edit ? "What it was, and how much" : "What was it, and how much?"}</label>,
-    sum: said.amount ? cash(said.amount) : cash(0),
-    scene,
-    onTap: (id) => {
-      if (choosing) { setPayer(id); setChoosing(false); setTouched(true); return; }
-      const w = { ...weights };
-      if (w[id]) { if (inside.length === 1) return; delete w[id]; }
-      else w[id] = inside.reduce((t, m) => t + weights[m.id]!, 0) / inside.length;
-      touch(w);
-    },
-    onShare: (a, b, v) => touch({ ...shares, [a]: v, [b]: shares[a]! + shares[b]! - v }),
-    bottom: (
-      <form className="flex flex-1 flex-col gap-3" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        <input id="line" autoFocus value={line} maxLength={500} onChange={(e) => type(e.target.value)} placeholder="Cab 640, Meera paid" autoComplete="off" enterKeyHint="done" className="border-input placeholder:text-placeholder-foreground h-14 rounded-2xl border bg-transparent px-4 text-lg font-semibold" />
-        <p className="px-1.5 text-lg"><Word on={choosing} label={`${names.get(payer)} paid. Change who paid`} onClick={() => setChoosing(!choosing)}>{names.get(payer)}</Word> paid. {even ? (inside.length === 1 ? `It's all for ${lower(names.get(inside[0]!.id)!)}.` : `Split evenly between ${inside.length === all.length ? "everyone" : inside.length}.`) : <>Split your way. <Word onClick={() => touch(Object.fromEntries(inside.map((m) => [m.id, 1])))}>Make it even</Word></>}</p>
-        <div className={choosing || ask ? "" : "short:hidden"}><Hint>{choosing ? "Tap the face of whoever paid." : ask && said.amount ? "There's more in that sentence. Claude will read it." : "Tap a face to leave somebody out. Drag a handle to change shares."}</Hint></div>
-        <Oops error={change.error} />
-        <Actions><button className="big fill flex-1" disabled={!said.amount || change.isPending}>{!said.amount ? "Save" : ask ? "Let Claude split it" : `Save ${cash(said.amount)}`}</button></Actions>
-      </form>
-    ),
-  });
-}
-
 // ---- becoming quits ----------------------------------------------------------------------------------------
 
-function Settle({ g, names, cash, home, fresh, table, children }: Ctx & { table: TableHandle; children: Show }) {
+function Settle({ g, names, cash, go, home, fresh, table, children }: Ctx & { table: TableHandle; children: Show }) {
   const mine = [...g.payments].sort((a, b) => Number(b.payer === g.me || b.to === g.me) - Number(a.payer === g.me || a.to === g.me) || b.amount - a.amount);
   const [chosen, setChosen] = useState<string>();
   const [other, setOther] = useState<string>();
@@ -623,7 +368,46 @@ function Settle({ g, names, cash, home, fresh, table, children }: Ctx & { table:
             </li>
           ))}
         </ul>
+        <button type="button" onClick={() => go({ at: "pay" })} className="flex min-h-13 items-center gap-2 px-1.5 font-semibold"><Plus className="size-5" /> Another payment</button>
       </>
+    ),
+  });
+}
+
+/** Any payment between two people, whether or not it settles something. */
+function Pay({ g, names, cash, go, home, fresh, children }: Ctx & { children: Show }) {
+  const [two, setTwo] = useState<number[]>([]);
+  const [sum, setSum] = useState("");
+  const [payer, to] = two, amount = paise(sum);
+  const save = useMutation({
+    mutationFn: () => api<Expense>(`/groups/${g.id}/payments`, { body: { payer, to, amount, key: crypto.randomUUID() } }),
+    onSuccess: async (e) => {
+      await fresh();
+      home();
+      toast(`${names.get(payer!)} paid ${lower(names.get(to!)!)} ${cash(amount)}`, { id: "changed", action: { label: "Undo", onClick: () => void api(`/expenses/${e.id}`, { method: "DELETE" }).then(fresh) } });
+    },
+  });
+  const scene = useMemo<Scene>(
+    () => ({ at: "bill", currency: g.currency, people: crowd(g, names), lit: two.length ? two : undefined, words: "Payment", ...(to !== undefined && { ticket: { name: `${names.get(payer!)} to ${lower(names.get(to)!)}`, amount } }) }),
+    [g, names, two, payer, to, amount],
+  );
+  const tap = (id: number) => {
+    if (two.length !== 1 || two[0] === id) return setTwo(two[0] === id && two.length === 1 ? [] : [id]);
+    const owed = g.payments.find((p) => p.payer === two[0] && p.to === id);
+    if (owed && !sum) setSum(plain(owed.amount));
+    setTwo([two[0]!, id]);
+  };
+  return children({
+    bar: <Bar title={g.name} onClose={() => go({ at: "settle" })} />,
+    top: <><p className="text-soft-foreground text-lg font-medium" aria-live="polite">{payer === undefined ? "Who paid?" : to === undefined ? `Who did ${lower(names.get(payer)!)} pay?` : `${names.get(payer)} paid ${lower(names.get(to)!)}`}</p><Sum form="pay" label="How much was paid?" sign={cash(0).slice(0, -1)} value={sum} onChange={setSum} /></>,
+    scene, onTap: tap,
+    bottom: (
+      <form id="pay" className="flex flex-1 flex-col gap-3" onSubmit={(e) => { e.preventDefault(); if (to !== undefined && amount) save.mutate(); }}>
+        <Hint>{to === undefined ? "Tap the face of whoever paid, then whoever got it." : "Wrong way round? Tap the faces again."}</Hint>
+        {g.members.length > MANY && <Chips members={g.members.filter((m) => !m.left)} names={names} on={two} onTap={tap} first={[g.me, ...g.payments.flatMap((p) => [p.payer, p.to])]} />}
+        <Oops error={save.error} />
+        <Actions><button className="big fill flex-1" disabled={to === undefined || !amount || save.isPending}>{amount ? `Save ${cash(amount)}` : "Save"}</button></Actions>
+      </form>
     ),
   });
 }

@@ -4,6 +4,7 @@ import { Toaster } from "sonner";
 import { Redirect, Route, Switch } from "wouter";
 import { Busy, Trouble } from "./components/page";
 import { api, type Me } from "./lib/api";
+import { useClaude } from "./lib/claude";
 import * as queue from "./lib/queue";
 import { Front, ComeIn } from "./screens/front";
 import { Group } from "./screens/group";
@@ -18,7 +19,7 @@ const Settings = lazy(() => import("./screens/settings"));
 export function App() {
   const qc = useQueryClient();
   const me = useQuery({ queryKey: ["me"], queryFn: () => api<Me>("/me"), staleTime: 60_000 });
-  const signedIn = me.data?.signed_in;
+  const signedIn = me.data?.signed_in, claude = useClaude();
 
   useEffect(() => {
     if (!signedIn) return;
@@ -41,13 +42,14 @@ export function App() {
           <Route path="/">{() => <Groups />}</Route>
           <Route path="/new">{() => <NewGroup me={me.data} />}</Route>
           <Route path="/settings">{() => <Settings me={me.data} />}</Route>
-          <Route path="/g/:id">{(p) => <Group key={p.id} id={p.id} me={me.data} />}</Route>
+          <Route path="/g/:id">{(p) => <Group key={p.id} id={p.id} me={claude ? me.data : { ...me.data, reads: false }} />}</Route>
           <Route path="/g/:id/about">{(p) => <About id={p.id} />}</Route>
           <Route path="/g/:id/all">{(p) => <All id={p.id} />}</Route>
           <Route><Redirect to="/" replace /></Route>
         </Switch>
       </Suspense>
-      <Toaster position="top-center" theme="system" toastOptions={{ className: "font-sans" }} />
+      {/* Above the buttons at the bottom: at the top it would cover what just changed. */}
+      <Toaster position="bottom-center" offset="6rem" mobileOffset={{ bottom: "6rem" }} theme="system" toastOptions={{ className: "font-sans" }} />
     </>
   );
 }

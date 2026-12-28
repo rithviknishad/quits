@@ -378,6 +378,7 @@ input, select, textarea { font-size: max(16px, 1em); }
 .big:active { transform: scale(0.97); }
 .big.fill { background: var(--foreground); color: var(--background); }
 .big.quiet { background: var(--muted-background); color: var(--foreground); }
+.big.small { flex-direction: column; gap: 0.125rem; padding: 0; font-size: 0.8125rem; white-space: nowrap; }
 .big:disabled { background: var(--soft-background); color: var(--soft-foreground); transform: none; }
 @media (max-height: 44rem) { .sum { font-size: 3.25rem; } .big { min-height: 3.25rem; } }
 .arrive { animation: arrive 0.32s var(--ease-out); }

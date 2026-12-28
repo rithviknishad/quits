@@ -13,7 +13,7 @@ from ninja.files import UploadedFile
 from pydantic import Field
 
 from .. import ledger, money, scans
-from ..decide import paise
+from ..decide import paise, weigh
 from ..models import Expense, Group, Knock, Member, Scan, new_link, visible_photos
 from .auth import session
 
@@ -56,6 +56,7 @@ class LineOut(Schema):
 class ChargeOut(Schema):
     name: str
     amount: int
+    on: list[str]
 
 
 class BillOut(Schema):
@@ -130,6 +131,7 @@ class GroupOut(Schema):
     more: bool
     scans: list[ScanOut]
     knocks: list[KnockSeen]
+    usual: list[int]  # who normally shares things here; empty when that is everybody
     habits: list[HabitOut]
 
 
@@ -200,13 +202,15 @@ def group_out(group: Group, user) -> dict:
     members = list(group.members.all())
     page = list(full(group.expenses.filter(deleted_at=None))[: PAGE + 1])
     names = {m.pk: m for m in members}
+    me = next(m.pk for m in members if m.user_id == user.pk and not m.left_at)
     return {
         "id": str(group.pk),
         "name": group.name,
         "currency": group.currency,
         "version": group.version,
         "link": f"{settings.ORIGIN}/join/{group.link}",
-        "me": next(m.pk for m in members if m.user_id == user.pk and not m.left_at),
+        "me": me,
+        "usual": ledger.usual(group, me) or [],
         "members": [
             {
                 "id": m.pk,
@@ -384,22 +388,59 @@ def forget(request, pk: int):
 # ---- expenses ----------------------------------------------------------------------------------------------
 
 
-class ExpenseIn(Schema):
+class LineIn(Schema):
+    name: str = Field(min_length=1, max_length=60)
+    qty: int = Field(1, ge=1, le=999)
+    amount: int
+    who: list[int]
+    how: str = Field("hand", max_length=10)
+
+
+class ChargeIn(Schema):
+    name: str = Field(max_length=60)
+    amount: int
+    on: list[str] = Field(default_factory=list)
+
+
+class BillIn(Schema):
+    items: list[LineIn] = Field(min_length=1, max_length=80)
+    charges: list[ChargeIn] = Field(default_factory=list, max_length=20)
+
+
+class Shared(Schema):
+    """How something is shared. Exact amounts, dishes, or a weight each; the first one given counts."""
+
+    shares: dict[int, int] | None = None  # paise; they have to add up
+    bill: BillIn | None = None
+    weights: dict[int, float] | None = None  # equal weights split evenly
+
+    def split(self, amount: int, payer: int) -> dict[int, int] | None:
+        if self.shares is not None:
+            return self.shares
+        if self.bill is not None:
+            if any(not i.who or i.amount <= 0 for i in self.bill.items):
+                raise ledger.Wrong("Every dish needs an amount and somebody who had it.")
+            lines = self.bill.dict()
+            return money.split(amount, weigh(lines["items"], lines["charges"]), first=payer)
+        if self.weights is not None:
+            return money.split(amount, _weights(self.weights), first=payer)
+        return None
+
+
+class ExpenseIn(Shared):
     title: str = Field("", max_length=80)
     amount: int
     payer: int
-    # How it is shared: a weight each. Equal weights split evenly.
-    weights: dict[int, float]
     at: datetime | None = None
     key: str = Field("", max_length=80)
+    scan: str = ""  # filled in by hand from this photo, which then belongs to the expense
 
 
-class ExpenseChange(Schema):
+class ExpenseChange(Shared):
     version: int
     title: str | None = Field(None, max_length=80)
     amount: int | None = None
     payer: int | None = None
-    weights: dict[int, float] | None = None
     at: datetime | None = None
 
 
@@ -414,11 +455,11 @@ def _weights(given: dict[int, float]) -> dict[int, Fraction]:
 
 
 @router.get("/groups/{uuid:pk}/expenses", response=list[ExpenseOut])
-def older(request, pk, before: datetime):
-    return [
-        expense_out(e)
-        for e in full(_group(request, pk).expenses.filter(deleted_at=None, at__lt=before))[:PAGE]
-    ]
+def older(request, pk, before: datetime, find: str = ""):
+    found = _group(request, pk).expenses.filter(deleted_at=None, at__lt=before)
+    if find.strip():
+        found = found.filter(title__icontains=find.strip()[:80])
+    return [expense_out(e) for e in full(found)[:PAGE]]
 
 
 @router.post("/groups/{uuid:pk}/expenses", response=ExpenseOut)
@@ -426,16 +467,23 @@ def add_expense(request, pk, body: ExpenseIn):
     g = _group(request, pk)
     if not body.amount:
         raise ledger.Wrong("How much was it?")
+    shares = body.split(body.amount, body.payer)
+    if not shares:
+        raise ledger.Wrong("Somebody has to be in it.")
+    photo = _scan(request, body.scan) if body.scan else None
     e = ledger.add(
         g,
         request.user,
         title=body.title,
         amount=body.amount,
         paid={body.payer: body.amount},
-        shares=money.split(body.amount, _weights(body.weights), first=body.payer),
+        shares=shares,
         at=min(body.at or timezone.now(), timezone.now()),
+        bill=body.bill.dict() if body.bill else None,
         key=body.key or None,
     )
+    if photo:
+        scans.by_hand(photo, e)
     return expense_out(full(Expense.objects).get(pk=e.pk))
 
 
@@ -447,20 +495,24 @@ def expense(request, pk):
 @router.patch("/expenses/{uuid:pk}", response=ExpenseOut)
 def change_expense(request, pk, body: ExpenseChange):
     e = _expense(request, pk)
-    amount = body.amount if body.amount is not None else e.amount
-    changed = {"title": body.title, "at": body.at}
     old = {p.member_id: p for p in e.parts.all()}
+    amount = body.amount if body.amount is not None else e.amount
     payer = body.payer or max(old, key=lambda m: old[m].paid)
+    changed = {"title": body.title, "at": min(body.at, timezone.now()) if body.at else None}
     if body.amount is not None or body.payer is not None:
         changed |= {"amount": amount, "paid": {payer: amount}}
-    if body.weights is not None:
-        # By hand now, so the lines of the bill no longer explain the shares.
-        changed |= {"shares": money.split(amount, _weights(body.weights), first=payer), "bill": None}
+    shares = body.split(amount, payer)
+    if shares is not None:
+        # Split by hand, the dishes no longer explain the shares, unless they were sent along.
+        changed |= {"shares": shares, "bill": body.bill.dict() if body.bill else None}
     elif body.amount is not None:
-        changed |= {
-            "shares": money.split(amount, {m: abs(p.share) for m, p in old.items()}, first=payer),
-            "bill": None,
-        }
+        # Only the total changes: everybody keeps their part of it, by dish if there are dishes.
+        weights = (
+            weigh(e.bill["items"], e.bill["charges"]) if e.bill else {m: abs(p.share) for m, p in old.items()}
+        )
+        changed["shares"] = money.split(amount, weights, first=payer)
+    if body.bill and e.bill:
+        scans.relearn(e.group, e.bill, body.bill.dict())
     ledger.change(e, request.user, body.version, **changed)
     return expense_out(full(Expense.objects).get(pk=pk))
 

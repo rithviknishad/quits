@@ -15,6 +15,9 @@ const follow = () => document.documentElement.classList.toggle("dark", dark.matc
 follow();
 dark.addEventListener("change", follow);
 
+// On Android the page can shrink above the keyboard, so Save stays in reach. Safari doesn't know this word.
+if (/Android/.test(navigator.userAgent)) document.querySelector<HTMLMetaElement>('meta[name="viewport"]')!.content += ", interactive-widget=resizes-content";
+
 registerSW({ immediate: true });
 
 const client = new QueryClient({

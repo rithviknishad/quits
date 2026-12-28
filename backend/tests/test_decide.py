@@ -150,3 +150,21 @@ def test_paise():
         -2000,
         10,
     ]
+
+
+def test_a_big_group_is_asked_who_was_there():
+    b = Bill.model_validate(SHACK)
+    d = ask(b, usual=[1, 3])
+    assert (d.question.kind, d.question.pick) == ("there", [1, 3])
+    d = ask(b, {"there": [1, 2, 3, 4]}, usual=[1, 3])
+    # Four thalis for the four who were there: nothing to ask. And nobody else is on it.
+    assert d.question.title == "Who had the beer?" and "4 of you" in d.question.detail
+    d = ask(b, {"there": [1, 3]}, usual=[1, 3])
+    assert d.question is None and all(i.who == [1, 3] for i in d.items)
+    # Somebody who was named doesn't have to be there.
+    assert (
+        ask(Bill(kind="sentence", title="Cab", total="640", who=["Asha", "me"]), usual=[1, 3]).question
+        is None
+    )
+    slip = ask(bill(kind="payment", total="899"), {"there": [1, 4]}, usual=[1, 3])
+    assert slip.question is None and slip.items[0].who == [1, 4]

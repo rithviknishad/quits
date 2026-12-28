@@ -31,13 +31,15 @@ class Known:
     at: datetime | None = None
     currency: str = "INR"
     enough: int = 2
+    # Who normally shares things here, when that isn't everybody. Then it's worth asking who was there.
+    usual: Sequence[int] | None = None
     can_tell: bool = True  # is there a model to understand a sentence?
 
 
 @dataclass
 class Question:
     id: str
-    kind: str  # "who", "tell", "total", "payer" or "same"
+    kind: str  # "who", "there", "tell", "total", "payer" or "same"
     title: str
     detail: str = ""
     options: list[dict] = field(default_factory=list)  # {"value", "label"} where one is picked
@@ -167,8 +169,24 @@ def decide(bill: Bill, answers: dict, known: Known) -> Draft:
     else:
         d.payer = named or known.me
 
-    # 4. Who had what.
+    # 4. Who was there. Only in groups that don't do everything together, and not when it was said.
     everyone = list(known.members)
+    said_so = bill.who or (bill.items and all(i.who for i in bill.items))
+    if "there" in answers:
+        everyone = [m for m in everyone if m in answers["there"]] or everyone
+    elif known.usual is not None and not said_so:
+        d.question = Question(
+            "there",
+            "there",
+            "Who was there?",
+            "Lit up as usual. Tap to change it."
+            if len(known.usual) > 1
+            else "Tap everybody who shares this.",
+            pick=[m for m in everyone if m in known.usual],
+        )
+        return d
+
+    # 5. Who had what.
     waiting: list[tuple[Line, str, bool]] = []
     said = answers.get("who", {})
     for n, item in enumerate(bill.items):
@@ -178,11 +196,11 @@ def decide(bill: Bill, answers: dict, known: Known) -> Draft:
         d.items.append(line)
         names = [m for m in (_find(w, known) for w in item.who) if m]
         habit, times = known.habits.get(line.name.lower(), ([], 0))
-        habit = [m for m in habit if m in known.members]
+        habit = [m for m in habit if m in everyone]
         if str(n) in said:
-            line.who, line.how = [m for m in everyone if m in said[str(n)]["who"]], said[str(n)]["how"]
+            line.who, line.how = [m for m in known.members if m in said[str(n)]["who"]], said[str(n)]["how"]
         elif names:
-            line.who, line.how = [m for m in everyone if m in names], "named"
+            line.who, line.how = [m for m in known.members if m in names], "named"
         elif item.for_ == "all":
             line.who, line.how = everyone, "shared"
         elif line.qty >= len(everyone):
@@ -198,20 +216,20 @@ def decide(bill: Bill, answers: dict, known: Known) -> Draft:
         d.items.append(line)
         names = [m for m in (_find(w, known) for w in bill.who) if m]
         if "0" in said:
-            line.who, line.how = [m for m in everyone if m in said["0"]["who"]], said["0"]["how"]
+            line.who, line.how = [m for m in known.members if m in said["0"]["who"]], said["0"]["how"]
         elif names:
-            line.who, line.how = [m for m in everyone if m in names], "named"
-        elif bill.kind == "sentence" or (bill.kind == "bill" and total):
+            line.who, line.how = [m for m in known.members if m in names], "named"
+        elif bill.kind == "sentence" or (bill.kind == "bill" and total) or "there" in answers:
             line.who, line.how = everyone, "shared"  # only a payment slip says nothing about what it was for
         if not line.who:
             waiting.append((line, "0", False))
     if waiting:
-        d.question = _who(waiting, answers, known)
+        d.question = _who(waiting, answers, known, everyone)
     return d
 
 
-def _who(waiting: list[tuple[Line, str, bool]], answers: dict, known: Known) -> Question:
-    people = len(known.members)
+def _who(waiting: list[tuple[Line, str, bool]], answers: dict, known: Known, there: list[int]) -> Question:
+    people = len(there)
     if len(waiting) > MANY and known.can_tell and not answers.get("told"):
         names = [line.name.lower() for line, _, _ in waiting]
         listed = ", ".join(names[:5]) + (" and more" if len(names) > 5 else "")
@@ -219,11 +237,11 @@ def _who(waiting: list[tuple[Line, str, bool]], answers: dict, known: Known) -> 
             "tell", "tell", "Who had what?", f"{len(names)} of these are one person's own: {listed}."
         )
     line, key, one = waiting[0]
-    last = [m for m in known.habits.get(line.name.lower(), ([], 0))[0] if m in known.members]
+    last = [m for m in known.habits.get(line.name.lower(), ([], 0))[0] if m in there]
     if not one:
         return Question(
             f"who-{key}", "who", "Who is this for?", "A payment doesn't show who shared it.",
-            pick=list(known.members), name=line.name, amount=line.amount, left=len(waiting),
+            pick=there, name=line.name, amount=line.amount, left=len(waiting),
         )  # fmt: skip
     most = line.qty * 2 > people
     detail = f"{line.qty} on the bill, {people} of you. "
@@ -233,7 +251,7 @@ def _who(waiting: list[tuple[Line, str, bool]], answers: dict, known: Known) -> 
         "who",
         f"Who didn't have the {line.name.lower()}?" if most else f"Who had the {line.name.lower()}?",
         detail,
-        pick=last or (list(known.members) if most else []),
+        pick=last or (there if most else []),
         name=(f"{line.qty} × " if line.qty > 1 else "") + line.name,
         amount=line.amount,
         left=len(waiting),

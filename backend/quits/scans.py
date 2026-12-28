@@ -115,9 +115,11 @@ def known(scan: Scan) -> Known:
             pk=scan.expense_id
         ).select_related("created_by")
     ]  # fmt: skip
+    me = ledger.member_of(group, scan.user).pk
     return Known(
         members=members,
-        me=ledger.member_of(group, scan.user).pk,
+        me=me,
+        usual=ledger.usual(group, me),
         habits={h.what: (h.who, h.times) for h in group.habits.all()},
         recent=[] if scan.text else recent,  # the same words twice are two cabs, not one photo sent twice
         at=scan.at,
@@ -196,14 +198,19 @@ def answer(scan: Scan, question: str, value: str = "", who: list[int] | None = N
         if scan.state != Scan.QUESTION or not q or q["id"] != question:
             raise NotNow("That question has already been answered.")
         answers = {**scan.answers}
-        if q["kind"] == "who":
+        if value == "mine":
+            return _hand_over(scan)
+        if q["kind"] in ("who", "there"):
             members = set(scan.group.members.filter(left_at=None).values_list("pk", flat=True))
             chosen = sorted(set(who or []) & members)
             if not chosen:
                 raise NotNow("Tap at least one face.")
-            n = question.removeprefix("who-")
-            answers["who"] = {**answers.get("who", {}), n: {"who": chosen, "how": "asked"}}
-            _learn(scan, int(n), chosen)
+            if q["kind"] == "there":
+                answers["there"] = chosen
+            else:
+                n = question.removeprefix("who-")
+                answers["who"] = {**answers.get("who", {}), n: {"who": chosen, "how": "asked"}}
+                _learn(scan, int(n), chosen)
         elif q["kind"] == "tell":
             answers["told"] = True  # "one by one"
         else:
@@ -219,13 +226,54 @@ def answer(scan: Scan, question: str, value: str = "", who: list[int] | None = N
         return settle(scan)
 
 
+def _hand_over(scan: Scan) -> Scan:
+    """ "I'll do it myself": whatever is still open is shared by everybody, and changed by hand from there."""
+    knows = known(scan)
+    for _ in range(9):  # total, same, payer, and all the lines at once
+        d = draft(scan)
+        if d.nothing or not d.question:
+            break
+        kind, answers = d.question.kind, {**scan.answers}
+        everyone = answers.get("there") or sorted(knows.members)
+        if kind == "there":
+            answers["there"] = sorted({*d.question.pick, knows.me})
+        elif kind in ("who", "tell"):
+            open_ = {
+                str(n): {"who": everyone, "how": "shared"} for n, line in enumerate(d.items) if not line.who
+            }
+            answers["who"] = {**answers.get("who", {}), **open_}
+        elif kind == "payer":
+            answers["payer"] = str(knows.me)
+        else:
+            answers[kind] = "no" if kind == "same" else d.question.options[0]["value"]
+        scan.answers = answers
+    return settle(scan)
+
+
+def by_hand(scan: Scan, expense: Expense) -> None:
+    """Somebody filled it in from the photo, which now belongs to what they saved."""
+    if Scan.objects.filter(pk=scan.pk, state__in=Scan.OPEN).update(
+        state=Scan.SAVED, question=None, error="", expense=expense
+    ):
+        scan.group.touch()
+
+
+def relearn(group: Group, old: dict, new: dict) -> None:
+    """Changing who had something by hand also corrects what was learned about it."""
+    was = {i["name"].lower(): sorted(i["who"]) for i in old["items"]}
+    for i in new["items"]:
+        name, who = i["name"].lower(), sorted(i["who"])
+        if name in was and was[name] != who:
+            Habit.objects.filter(group=group, what=name).exclude(who=who).update(who=who, times=1)
+
+
 def _told(scan: Scan, text: str) -> Scan:
     """One sentence for the whole bill: "Dev had the dosa, the rest is shared"."""
     scan = _fresh(scan)
     if scan.state != Scan.QUESTION or scan.question["kind"] != "tell":
         raise NotNow("That question has already been answered.")
     d = draft(scan)
-    rows, payer, _ = _correct(scan.group, scan.user, d.items, d.payer, text)
+    rows, payer, _ = _correct(scan.group, scan.user, d.items, d.payer, text, scan.answers.get("there"))
     with transaction.atomic():
         scan = _fresh(scan)
         said = {**scan.answers.get("who", {})}
@@ -234,14 +282,16 @@ def _told(scan: Scan, text: str) -> Scan:
         return settle(scan)
 
 
-def _correct(group: Group, user: User, items: list[Line], payer: int, text: str):
+def _correct(
+    group: Group, user: User, items: list[Line], payer: int, text: str, there: list[int] | None = None
+):
     reader = get_reader()
     if not reader:
         raise NotNow("There's nobody to understand that here. Change it by hand.")
     names = {m.pk: m.name for m in group.members.all()}
     me = ledger.member_of(group, user)
     split = {
-        "people": [m.name for m in group.members.filter(left_at=None)],
+        "people": [m.name for m in group.members.filter(left_at=None) if not there or m.pk in there],
         "payer": names.get(payer, ""),
         "lines": [
             {"i": n, "name": i.name, "qty": i.qty, "amount": i.amount / 100, "who": [names[m] for m in i.who]}
@@ -275,7 +325,9 @@ def tell(expense: Expense, user: User, text: str) -> tuple[Expense, str]:
         ]
         charges = []
     payer = max(parts, key=lambda p: p.paid).member_id
-    rows, new_payer, say = _correct(expense.group, user, items, payer, text)
+    # For "everybody", those who share this one already; anybody else can still be named.
+    there = sorted({m for i in items for m in i.who})
+    rows, new_payer, say = _correct(expense.group, user, items, payer, text, there)
     if not rows and not new_payer:
         return expense, say or "I'm not sure what to change. Say it another way?"
     for n, who in rows.items():

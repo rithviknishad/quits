@@ -13,7 +13,7 @@ export interface Job {
   kind: "photos" | "sentence" | "expense";
   blobs: Blob[];
   text: string;
-  body?: { title: string; amount: number; payer: number; weights: Record<number, number> };
+  body?: { title: string; amount: number; payer: number; weights?: Record<number, number>; shares?: Record<number, number>; scan?: string };
   error?: string;
 }
 export type Done = { scan: Scan } | { expense: Expense };

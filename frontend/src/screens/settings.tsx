@@ -4,6 +4,7 @@ import { List, Oops, Page, Section } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api, type Me, type Passkey } from "@/lib/api";
+import { setClaude, useClaude } from "@/lib/claude";
 import { day } from "@/lib/format";
 import { remember } from "@/lib/last";
 import { addPasskey } from "@/lib/passkey";
@@ -12,6 +13,7 @@ export default function Settings({ me }: { me: Me }) {
   const qc = useQueryClient();
   const [name, setName] = useState(me.name);
   const [sure, setSure] = useState(false);
+  const claude = useClaude();
   const keys = useQuery({ queryKey: ["passkeys"], queryFn: () => api<Passkey[]>("/passkeys") });
   const after = () => { void keys.refetch(); void qc.invalidateQueries({ queryKey: ["me"] }); };
   const add = useMutation({ mutationFn: addPasskey, onSuccess: after });
@@ -43,6 +45,11 @@ export default function Settings({ me }: { me: Me }) {
         <Oops error={add.error ?? drop.error} />
         <button type="button" className={me.passkeys ? "big quiet" : "big fill"} disabled={add.isPending} onClick={() => add.mutate()}>Add a passkey</button>
       </Section>
+      {me.reads && (
+        <Section title="Claude" hint={claude ? "Reads your photos and sentences. You can always do everything by hand." : "Off on this phone. Nothing you do here is sent to it."}>
+          <button type="button" role="switch" aria-checked={claude} onClick={() => setClaude(!claude)} className="flex min-h-13 items-center justify-between gap-3 text-left font-semibold">Let Claude read bills<span aria-hidden className={`flex h-8 w-13 items-center rounded-full p-1 transition-colors ${claude ? "bg-foreground justify-end" : "bg-strong-border justify-start"}`}><i className="bg-background size-6 rounded-full" /></span></button>
+        </Section>
+      )}
       <Section title="Sign out" hint={me.passkeys ? undefined : "You have no passkey, so you'd need somebody in the group to let you back in."}>
         <Oops error={out.error} />
         <button type="button" className="big quiet" disabled={out.isPending} onClick={() => (me.passkeys || sure ? out.mutate() : setSure(true))}>{sure && !me.passkeys ? "Sign out anyway" : "Sign out"}</button>

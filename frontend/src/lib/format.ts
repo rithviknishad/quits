@@ -22,8 +22,12 @@ export const time = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", {
 export function people(who: string[], all: string[]) {
   if (who.length === all.length) return "everyone";
   if (who.length === all.length - 1 && all.length > 2) return `everyone but ${lower(all.find((n) => !who.includes(n))!)}`;
+  if (who.length > 4) return who.includes("You") ? `you and ${who.length - 1} others` : `${who.length} people`;
   const names = who.map((n, i) => (i ? lower(n) : n));
   return names.length < 2 ? (names[0] ?? "nobody") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
 export const lower = (name: string) => (name === "You" ? "you" : name);
 export const upper = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** On a button that gives something to people: "Only Dev", "You and Dev, ₹300 each". */
+export const giving = (who: string[], all: string[], each: string) => (who.length === 1 ? `Only ${lower(who[0]!)}` : `${upper(people(who, all))}, ${each} each`);
