@@ -10,6 +10,7 @@ import { giving, lower, money, people, upper } from "@/lib/format";
 import { remember } from "@/lib/last";
 import { fromFile, type Shot } from "@/lib/photos";
 import * as queue from "@/lib/queue";
+import { forget, offer } from "@/lib/undo";
 import { useGroup } from "@/lib/use-group";
 import type { Scene } from "@/stage/stage";
 import { useTable, type TableHandle } from "@/stage/table";
@@ -39,7 +40,7 @@ export function Group({ id, me }: { id: string; me: Me }) {
   }, []);
   const go = useCallback((next: View) => {
     // An Undo belongs to what was just done, not to the next thing.
-    if (next.at !== "line" && next.at !== "expense") toast.dismiss("changed");
+    if (next.at !== "line" && next.at !== "expense") forget();
     if (next.at !== "line" && !depth.current) {
       depth.current = 1;
       history.pushState(history.state, "");
@@ -384,7 +385,7 @@ function Pay({ g, names, cash, go, home, fresh, children }: Ctx & { children: Sh
     onSuccess: async (e) => {
       await fresh();
       home();
-      toast(`${names.get(payer!)} paid ${lower(names.get(to!)!)} ${cash(amount)}`, { id: "changed", action: { label: "Undo", onClick: () => void api(`/expenses/${e.id}`, { method: "DELETE" }).then(fresh) } });
+      offer(`${names.get(payer!)} paid ${lower(names.get(to!)!)} ${cash(amount)}`, "Undo", () => void api(`/expenses/${e.id}`, { method: "DELETE" }).then(fresh));
     },
   });
   const scene = useMemo<Scene>(

@@ -10,6 +10,7 @@ import { lower, money, people, upper } from "@/lib/format";
 import { parse } from "@/lib/parse";
 import * as queue from "@/lib/queue";
 import { fill, split } from "@/lib/share";
+import { offer } from "@/lib/undo";
 import type { Scene } from "@/stage/stage";
 import { offerUndo } from "./expense";
 import { Actions, Bar, Hint, Sum, When, Word, Zoom, type Ctx, type Show } from "./frame";
@@ -93,18 +94,12 @@ export function ByHand({ g, me, names, all, cash, edit, scan, go, home, fresh, c
     const name = title.trim() || "Something";
     const key = await queue.add({ group: g.id, kind: "expense", at: +at, body: { title: name, amount, payer, ...(simple ? { weights } : { shares }), ...(scan && { scan: scan.id }) } });
     home();
-    toast(`${name}, ${cash(amount)}`, {
-      id: "changed",
-      action: {
-        label: "Undo",
-        onClick: () => void (async () => {
-          const done = queue.peek().done[key];
-          if (done && "expense" in done) await api(`/expenses/${done.expense.id}`, { method: "DELETE" });
-          else await queue.remove(key);
-          await fresh();
-        })().catch((e: Error) => toast.error(e.message)),
-      },
-    });
+    offer(`${name}, ${cash(amount)}`, "Undo", () => void (async () => {
+      const done = queue.peek().done[key];
+      if (done && "expense" in done) await api(`/expenses/${done.expense.id}`, { method: "DELETE" });
+      else await queue.remove(key);
+      await fresh();
+    })().catch((e: Error) => toast.error(e.message)));
   };
   const about = !inside.length ? "Nobody yet" : simple ? (inside.length === 1 ? `All for ${lower(names.get(inside[0]!.id)!)}` : `Evenly, ${people(inside.map((m) => names.get(m.id)!), all).replace(/^You\b/, "you")}`) : "Not evenly";
 

@@ -7,6 +7,7 @@ import { Busy, Oops, Trouble } from "@/components/page";
 import { api, type Expense } from "@/lib/api";
 import { paise, plain } from "@/lib/amount";
 import { dropDish, putCharge, putDish, type Dish } from "@/lib/dishes";
+import { offer } from "@/lib/undo";
 import { day, giving, lower, money, people, upper } from "@/lib/format";
 import type { Scene } from "@/stage/stage";
 import { Actions, Bar, Hint, Say, Sum, When, Word, Zoom, type Ctx, type Show } from "./frame";
@@ -22,7 +23,7 @@ async function send(id: string, body: object) {
 export function offerUndo(was: Expense, fresh: () => Promise<unknown>) {
   const payers = payersOf(was);
   const back = { title: was.title, at: was.at, amount: was.amount, shares: sharesOf(was), ...(payers.length === 1 && { payer: payers[0] }), ...(was.bill && { bill: was.bill }) };
-  toast("Changed", { id: "changed", action: { label: "Undo", onClick: () => void send(was.id, back).catch((e: Error) => toast.error(e.message)).then(fresh) } });
+  offer("Changed", "Undo", () => void send(was.id, back).catch((e: Error) => toast.error(e.message)).then(fresh));
 }
 
 /** An expense and the way to change it. Everything that changes can be undone. */
@@ -70,7 +71,7 @@ export function Split({ g, me, names, all, cash, id, fresh_, go, home, fresh, ch
     onSuccess: async () => {
       home();
       await fresh();
-      toast(`${e!.title} is removed`, { id: "changed", action: { label: "Bring back", onClick: () => void api(`/expenses/${id}/restore`, { method: "POST" }).then(fresh) } });
+      offer(`${e!.title} is removed`, "Bring back", () => void api(`/expenses/${id}/restore`, { method: "POST" }).then(fresh));
     },
     onError: (err) => { toast.error(err.message); void fresh(); },
   });
