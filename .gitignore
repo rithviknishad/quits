@@ -1,0 +1,18 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.direnv/
+node_modules/
+dist/
+backend/data/
+backend/staticfiles/
+frontend/test-results/
+.env
+# Real photos never go in this public repo: they show plates, places and bills.
+/photos/
+*.jpg
+*.jpeg
+*.heic
+!docs/*.jpg

@@ -1,0 +1,2763 @@
+{
+ "openapi": "3.1.0",
+ "info": {
+  "title": "Quits",
+  "version": "1",
+  "description": "Split expenses with friends."
+ },
+ "paths": {
+  "/api/v1/me": {
+   "get": {
+    "operationId": "quits_api_account_me",
+    "summary": "Me",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Me"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "account"
+    ]
+   },
+   "patch": {
+    "operationId": "quits_api_account_change_me",
+    "summary": "Change Me",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Me"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "account"
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/MeIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "security": [
+     {
+      "Session": []
+     }
+    ]
+   }
+  },
+  "/api/v1/join/{link}": {
+   "get": {
+    "operationId": "quits_api_account_look_in",
+    "summary": "Look In",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "link",
+      "schema": {
+       "title": "Link",
+       "type": "string"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Door"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "account"
+    ]
+   },
+   "post": {
+    "operationId": "quits_api_account_join",
+    "summary": "Join",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "link",
+      "schema": {
+       "title": "Link",
+       "type": "string"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Joined"
+        }
+       }
+      }
+     }
+    },
+    "description": "Tap your name, or add it. That is the whole sign-up.",
+    "tags": [
+     "account"
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/JoinIn"
+       }
+      }
+     },
+     "required": true
+    }
+   }
+  },
+  "/api/v1/join/{link}/knock": {
+   "post": {
+    "operationId": "quits_api_account_knock",
+    "summary": "Knock",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "link",
+      "schema": {
+       "title": "Link",
+       "type": "string"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/KnockOut"
+        }
+       }
+      }
+     }
+    },
+    "description": "\"I'm Dev, on a new phone.\" Dev, or somebody else in the group, has to say yes.",
+    "tags": [
+     "account"
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/KnockIn"
+       }
+      }
+     },
+     "required": true
+    }
+   }
+  },
+  "/api/v1/knocks/{pk}": {
+   "get": {
+    "operationId": "quits_api_account_knocked",
+    "summary": "Knocked",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "pk",
+      "schema": {
+       "title": "Pk",
+       "type": "string"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/KnockOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "account"
+    ]
+   }
+  },
+  "/api/v1/knocks/{pk}/answer": {
+   "post": {
+    "operationId": "quits_api_account_answer_knock",
+    "summary": "Answer Knock",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "pk",
+      "schema": {
+       "title": "Pk",
+       "type": "string"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "No Content"
+     }
+    },
+    "tags": [
+     "account"
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AnswerKnock"
+       }
+      }
+     },
+     "required": true
+    },
+    "security": [
+     {
+      "Session": []
+     }
+    ]
+   }
+  },
+  "/api/v1/in": {
+   "post": {
+    "operationId": "quits_api_account_use_link",
+    "summary": "Use Link",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Me"
+        }
+       }
+      }
+     }
+    },
+    "description": "A one-time link made on the server.",
+    "tags": [
+     "account"
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/LinkIn"
+       }
+      }
+     },
+     "required": true
+    }
+   }
+  },
+  "/api/v1/passkeys/begin": {
+   "post": {
+    "operationId": "quits_api_account_begin_passkey",
+    "summary": "Begin Passkey",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    },
+    "tags": [
+     "account"
+    ],
+    "security": [
+     {
+      "Session": []
+     }
+    ]
+   }
+  },
+  "/api/v1/passkeys/finish": {
+   "post": {
+    "operationId": "quits_api_account_finish_passkey",
+    "summary": "Finish Passkey",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Me"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "account"
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Credential"
+       }
+      }
+     },
+     "required": true
+    },
+    "security": [
+     {
+      "Session": []
+     }
+    ]
+   }
+  },
+  "/api/v1/login/begin": {
+   "post": {
+    "operationId": "quits_api_account_begin_login",
+    "summary": "Begin Login",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    },
+    "tags": [
+     "account"
+    ]
+   }
+  },
+  "/api/v1/login/finish": {
+   "post": {
+    "operationId": "quits_api_account_finish_login",
+    "summary": "Finish Login",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Me"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "account"
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Credential"
+       }
+      }
+     },
+     "required": true
+    }
+   }
+  },
+  "/api/v1/logout": {
+   "post": {
+    "operationId": "quits_api_account_sign_out",
+    "summary": "Sign Out",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Me"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "account"
+    ],
+    "security": [
+     {
+      "Session": []
+     }
+    ]
+   }
+  },
+  "/api/v1/passkeys": {
+   "get": {
+    "operationId": "quits_api_account_passkeys",
+    "summary": "Passkeys",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/PasskeyOut"
+         },
+         "title": "Response",
+         "type": "array"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "account"
+    ],
+    "security": [
+     {
+      "Session": []
+     }
+    ]
+   }
+  },
+  "/api/v1/passkeys/{pk}": {
+   "delete": {
+    "operationId": "quits_api_account_remove_passkey",
+    "summary": "Remove Passkey",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "pk",
+      "schema": {
+       "title": "Pk",
+       "type": "integer"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "No Content"
+     }
+    },
+    "tags": [
+     "account"
+    ],
+    "security": [
+     {
+      "Session": []
+     }
+    ]
+   }
+  },
+  "/api/v1/groups": {
+   "get": {
+    "operationId": "quits_api_groups_groups",
+    "summary": "Groups",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/GroupRow"
+         },
+         "title": "Response",
+         "type": "array"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "groups"
+    ],
+    "security": [
+     {
+      "Session": []
+     }
+    ]
+   },
+   "post": {
+    "operationId": "quits_api_groups_new_group",
+    "summary": "New Group",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/GroupOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "groups"
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/GroupIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "security": [
+     {
+      "Session": []
+     }
+    ]
+   }
+  },
+  "/api/v1/groups/{pk}": {
+   "get": {
+    "operationId": "quits_api_groups_group",
+    "summary": "Group",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "pk",
+      "schema": {
+       "title": "Pk",
+       "type": "string"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/GroupOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "groups"
+    ],
+    "security": [
+     {
+      "Session": []
+     }
+    ]
+   },
+   "patch": {
+    "operationId": "quits_api_groups_rename_group",
+    "summary": "Rename Group",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "pk",
+      "schema": {
+       "title": "Pk",
+       "type": "string"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/GroupOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "groups"
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/GroupChange"
+       }
+      }
+     },
+     "required": true
+    },
+    "security": [
+     {
+      "Session": []
+     }
+    ]
+   }
+  },
+  "/api/v1/groups/{pk}/version": {
+   "get": {
+    "operationId": "quits_api_groups_version",
+    "summary": "Version",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "pk",
+      "schema": {
+       "title": "Pk",
+       "type": "string"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Version"
+        }
+       }
+      }
+     }
+    },
+    "description": "Is there anything new? Phones ask this every few seconds, so it costs one small query.",
+    "tags": [
+     "groups"
+    ],
+    "security": [
+     {
+      "Session": []
+     }
+    ]
+   }
+  },
+  "/api/v1/groups/{pk}/link": {
+   "post": {
+    "operationId": "quits_api_groups_replace_link",
+    "summary": "Replace Link",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "pk",
+      "schema": {
+       "title": "Pk",
+       "type": "string"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/GroupOut"
+        }
+       }
+      }
+     }
+    },
+    "description": "The old link stops working. Everybody who is in stays in.",
+    "tags": [
+     "groups"
+    ],
+    "security": [
+     {
+      "Session": []
+     }
+    ]
+   }
+  },
+  "/api/v1/groups/{pk}/members": {
+   "post": {
+    "operationId": "quits_api_groups_add_member",
+    "summary": "Add Member",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "pk",
+      "schema": {
+       "title": "Pk",
+       "type": "string"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/GroupOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "groups"
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/NameIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "security": [
+     {
+      "Session": []
+     }
+    ]
+   }
+  },
+  "/api/v1/members/{pk}": {
+   "patch": {
+    "operationId": "quits_api_groups_rename_member",
+    "summary": "Rename Member",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "pk",
+      "schema": {
+       "title": "Pk",
+       "type": "integer"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/GroupOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "groups"
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/NameIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "security": [
+     {
+      "Session": []
+     }
+    ]
+   },
+   "delete": {
+    "operationId": "quits_api_groups_remove_member",
+    "summary": "Remove Member",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "pk",
+      "schema": {
+       "title": "Pk",
+       "type": "integer"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "No Content"
+     }
+    },
+    "description": "Leave, or take somebody out. Only when they are quits: nobody disappears with a debt.",
+    "tags": [
+     "groups"
+    ],
+    "security": [
+     {
+      "Session": []
+     }
+    ]
+   }
+  },
+  "/api/v1/groups/{pk}/changes": {
+   "get": {
+    "operationId": "quits_api_groups_changes",
+    "summary": "Changes",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "pk",
+      "schema": {
+       "title": "Pk",
+       "type": "string"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/ChangeOut"
+         },
+         "title": "Response",
+         "type": "array"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "groups"
+    ],
+    "security": [
+     {
+      "Session": []
+     }
+    ]
+   }
+  },
+  "/api/v1/habits/{pk}": {
+   "delete": {
+    "operationId": "quits_api_groups_forget",
+    "summary": "Forget",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "pk",
+      "schema": {
+       "title": "Pk",
+       "type": "integer"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "No Content"
+     }
+    },
+    "tags": [
+     "groups"
+    ],
+    "security": [
+     {
+      "Session": []
+     }
+    ]
+   }
+  },
+  "/api/v1/groups/{pk}/expenses": {
+   "get": {
+    "operationId": "quits_api_groups_older",
+    "summary": "Older",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "pk",
+      "schema": {
+       "title": "Pk",
+       "type": "string"
+      },
+      "required": true
+     },
+     {
+      "in": "query",
+      "name": "before",
+      "schema": {
+       "format": "date-time",
+       "title": "Before",
+       "type": "string"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/ExpenseOut"
+         },
+         "title": "Response",
+         "type": "array"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "groups"
+    ],
+    "security": [
+     {
+      "Session": []
+     }
+    ]
+   },
+   "post": {
+    "operationId": "quits_api_groups_add_expense",
+    "summary": "Add Expense",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "pk",
+      "schema": {
+       "title": "Pk",
+       "type": "string"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ExpenseOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "groups"
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ExpenseIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "security": [
+     {
+      "Session": []
+     }
+    ]
+   }
+  },
+  "/api/v1/expenses/{pk}": {
+   "get": {
+    "operationId": "quits_api_groups_expense",
+    "summary": "Expense",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "pk",
+      "schema": {
+       "title": "Pk",
+       "type": "string"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ExpenseOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "groups"
+    ],
+    "security": [
+     {
+      "Session": []
+     }
+    ]
+   },
+   "patch": {
+    "operationId": "quits_api_groups_change_expense",
+    "summary": "Change Expense",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "pk",
+      "schema": {
+       "title": "Pk",
+       "type": "string"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ExpenseOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "groups"
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ExpenseChange"
+       }
+      }
+     },
+     "required": true
+    },
+    "security": [
+     {
+      "Session": []
+     }
+    ]
+   },
+   "delete": {
+    "operationId": "quits_api_groups_remove_expense",
+    "summary": "Remove Expense",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "pk",
+      "schema": {
+       "title": "Pk",
+       "type": "string"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "No Content"
+     }
+    },
+    "tags": [
+     "groups"
+    ],
+    "security": [
+     {
+      "Session": []
+     }
+    ]
+   }
+  },
+  "/api/v1/expenses/{pk}/restore": {
+   "post": {
+    "operationId": "quits_api_groups_restore_expense",
+    "summary": "Restore Expense",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "pk",
+      "schema": {
+       "title": "Pk",
+       "type": "string"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ExpenseOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "groups"
+    ],
+    "security": [
+     {
+      "Session": []
+     }
+    ]
+   }
+  },
+  "/api/v1/expenses/{pk}/tell": {
+   "post": {
+    "operationId": "quits_api_groups_tell",
+    "summary": "Tell",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "pk",
+      "schema": {
+       "title": "Pk",
+       "type": "string"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Told"
+        }
+       }
+      }
+     }
+    },
+    "description": "\"Meera had no beer.\" The split changes, and the answer says how.",
+    "tags": [
+     "groups"
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Words"
+       }
+      }
+     },
+     "required": true
+    },
+    "security": [
+     {
+      "Session": []
+     }
+    ]
+   }
+  },
+  "/api/v1/groups/{pk}/payments": {
+   "post": {
+    "operationId": "quits_api_groups_pay",
+    "summary": "Pay",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "pk",
+      "schema": {
+       "title": "Pk",
+       "type": "string"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ExpenseOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "groups"
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PayIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "security": [
+     {
+      "Session": []
+     }
+    ]
+   }
+  },
+  "/api/v1/groups/{pk}/scans": {
+   "post": {
+    "operationId": "quits_api_groups_scan",
+    "summary": "Scan",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "pk",
+      "schema": {
+       "title": "Pk",
+       "type": "string"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ScanOut"
+        }
+       }
+      }
+     }
+    },
+    "description": "Photos of one bill. Answers when it is saved, or with the first question.",
+    "tags": [
+     "groups"
+    ],
+    "requestBody": {
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "properties": {
+         "photos": {
+          "items": {
+           "format": "binary",
+           "type": "string"
+          },
+          "title": "Photos",
+          "type": "array"
+         },
+         "at": {
+          "anyOf": [
+           {
+            "format": "date-time",
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "title": "At"
+         }
+        },
+        "required": [
+         "photos"
+        ],
+        "title": "MultiPartBodyParams",
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "security": [
+     {
+      "Session": []
+     }
+    ]
+   }
+  },
+  "/api/v1/groups/{pk}/sentences": {
+   "post": {
+    "operationId": "quits_api_groups_sentence",
+    "summary": "Sentence",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "pk",
+      "schema": {
+       "title": "Pk",
+       "type": "string"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ScanOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "groups"
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Sentence"
+       }
+      }
+     },
+     "required": true
+    },
+    "security": [
+     {
+      "Session": []
+     }
+    ]
+   }
+  },
+  "/api/v1/scans/{pk}": {
+   "get": {
+    "operationId": "quits_api_groups_one_scan",
+    "summary": "One Scan",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "pk",
+      "schema": {
+       "title": "Pk",
+       "type": "string"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ScanOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "groups"
+    ],
+    "security": [
+     {
+      "Session": []
+     }
+    ]
+   },
+   "delete": {
+    "operationId": "quits_api_groups_drop_scan",
+    "summary": "Drop Scan",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "pk",
+      "schema": {
+       "title": "Pk",
+       "type": "string"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "No Content"
+     }
+    },
+    "tags": [
+     "groups"
+    ],
+    "security": [
+     {
+      "Session": []
+     }
+    ]
+   }
+  },
+  "/api/v1/scans/{pk}/answer": {
+   "post": {
+    "operationId": "quits_api_groups_answer",
+    "summary": "Answer",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "pk",
+      "schema": {
+       "title": "Pk",
+       "type": "string"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ScanOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "groups"
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Answer"
+       }
+      }
+     },
+     "required": true
+    },
+    "security": [
+     {
+      "Session": []
+     }
+    ]
+   }
+  },
+  "/api/v1/scans/{pk}/retry": {
+   "post": {
+    "operationId": "quits_api_groups_retry",
+    "summary": "Retry",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "pk",
+      "schema": {
+       "title": "Pk",
+       "type": "string"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ScanOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "groups"
+    ],
+    "security": [
+     {
+      "Session": []
+     }
+    ]
+   }
+  },
+  "/api/v1/photos/{pk}": {
+   "get": {
+    "operationId": "quits_api_groups_photo",
+    "summary": "Photo",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "pk",
+      "schema": {
+       "title": "Pk",
+       "type": "string"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    },
+    "tags": [
+     "groups"
+    ],
+    "security": [
+     {
+      "Session": []
+     }
+    ]
+   }
+  }
+ },
+ "components": {
+  "schemas": {
+   "Me": {
+    "properties": {
+     "signed_in": {
+      "title": "Signed In",
+      "type": "boolean"
+     },
+     "name": {
+      "default": "",
+      "title": "Name",
+      "type": "string"
+     },
+     "passkeys": {
+      "default": 0,
+      "title": "Passkeys",
+      "type": "integer"
+     },
+     "reads": {
+      "default": false,
+      "title": "Reads",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "signed_in"
+    ],
+    "title": "Me",
+    "type": "object"
+   },
+   "MeIn": {
+    "properties": {
+     "name": {
+      "anyOf": [
+       {
+        "maxLength": 40,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     },
+     "timezone": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Timezone"
+     }
+    },
+    "title": "MeIn",
+    "type": "object"
+   },
+   "Door": {
+    "description": "What somebody with the link sees before they are in. Names, and nothing about money.",
+    "properties": {
+     "group": {
+      "title": "Group",
+      "type": "string"
+     },
+     "id": {
+      "default": "",
+      "title": "Id",
+      "type": "string"
+     },
+     "seats": {
+      "items": {
+       "$ref": "#/components/schemas/SeatOut"
+      },
+      "title": "Seats",
+      "type": "array"
+     }
+    },
+    "required": [
+     "group",
+     "seats"
+    ],
+    "title": "Door",
+    "type": "object"
+   },
+   "SeatOut": {
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "position": {
+      "title": "Position",
+      "type": "integer"
+     },
+     "claimed": {
+      "title": "Claimed",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "position",
+     "claimed"
+    ],
+    "title": "SeatOut",
+    "type": "object"
+   },
+   "Joined": {
+    "properties": {
+     "group": {
+      "title": "Group",
+      "type": "string"
+     }
+    },
+    "required": [
+     "group"
+    ],
+    "title": "Joined",
+    "type": "object"
+   },
+   "JoinIn": {
+    "properties": {
+     "member": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Member"
+     },
+     "name": {
+      "default": "",
+      "maxLength": 40,
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "title": "JoinIn",
+    "type": "object"
+   },
+   "KnockOut": {
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "state": {
+      "title": "State",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "group": {
+      "default": "",
+      "title": "Group",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "state",
+     "name"
+    ],
+    "title": "KnockOut",
+    "type": "object"
+   },
+   "KnockIn": {
+    "properties": {
+     "member": {
+      "title": "Member",
+      "type": "integer"
+     },
+     "device": {
+      "default": "another phone",
+      "maxLength": 40,
+      "title": "Device",
+      "type": "string"
+     }
+    },
+    "required": [
+     "member"
+    ],
+    "title": "KnockIn",
+    "type": "object"
+   },
+   "AnswerKnock": {
+    "properties": {
+     "ok": {
+      "title": "Ok",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "ok"
+    ],
+    "title": "AnswerKnock",
+    "type": "object"
+   },
+   "LinkIn": {
+    "properties": {
+     "token": {
+      "title": "Token",
+      "type": "string"
+     }
+    },
+    "required": [
+     "token"
+    ],
+    "title": "LinkIn",
+    "type": "object"
+   },
+   "Credential": {
+    "properties": {
+     "credential": {
+      "additionalProperties": true,
+      "title": "Credential",
+      "type": "object"
+     },
+     "label": {
+      "default": "Passkey",
+      "maxLength": 80,
+      "title": "Label",
+      "type": "string"
+     }
+    },
+    "required": [
+     "credential"
+    ],
+    "title": "Credential",
+    "type": "object"
+   },
+   "PasskeyOut": {
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "last_used_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Last Used At"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "created_at",
+     "last_used_at"
+    ],
+    "title": "PasskeyOut",
+    "type": "object"
+   },
+   "GroupRow": {
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "currency": {
+      "title": "Currency",
+      "type": "string"
+     },
+     "balance": {
+      "title": "Balance",
+      "type": "integer"
+     },
+     "people": {
+      "items": {
+       "type": "string"
+      },
+      "title": "People",
+      "type": "array"
+     },
+     "seats": {
+      "items": {
+       "type": "integer"
+      },
+      "title": "Seats",
+      "type": "array"
+     },
+     "last_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Last At"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "currency",
+     "balance",
+     "people",
+     "seats",
+     "last_at"
+    ],
+    "title": "GroupRow",
+    "type": "object"
+   },
+   "BillOut": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/LineOut"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "charges": {
+      "items": {
+       "$ref": "#/components/schemas/ChargeOut"
+      },
+      "title": "Charges",
+      "type": "array"
+     }
+    },
+    "required": [
+     "items",
+     "charges"
+    ],
+    "title": "BillOut",
+    "type": "object"
+   },
+   "ChargeOut": {
+    "properties": {
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "amount": {
+      "title": "Amount",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "name",
+     "amount"
+    ],
+    "title": "ChargeOut",
+    "type": "object"
+   },
+   "ExpenseOut": {
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "title": "Kind",
+      "type": "string"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "amount": {
+      "title": "Amount",
+      "type": "integer"
+     },
+     "at": {
+      "format": "date-time",
+      "title": "At",
+      "type": "string"
+     },
+     "version": {
+      "title": "Version",
+      "type": "integer"
+     },
+     "parts": {
+      "items": {
+       "$ref": "#/components/schemas/PartOut"
+      },
+      "title": "Parts",
+      "type": "array"
+     },
+     "bill": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/BillOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "photos": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Photos",
+      "type": "array"
+     },
+     "by": {
+      "title": "By",
+      "type": "string"
+     },
+     "deleted": {
+      "title": "Deleted",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "title",
+     "amount",
+     "at",
+     "version",
+     "parts",
+     "bill",
+     "photos",
+     "by",
+     "deleted"
+    ],
+    "title": "ExpenseOut",
+    "type": "object"
+   },
+   "GroupOut": {
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "currency": {
+      "title": "Currency",
+      "type": "string"
+     },
+     "version": {
+      "title": "Version",
+      "type": "integer"
+     },
+     "link": {
+      "title": "Link",
+      "type": "string"
+     },
+     "me": {
+      "title": "Me",
+      "type": "integer"
+     },
+     "members": {
+      "items": {
+       "$ref": "#/components/schemas/MemberOut"
+      },
+      "title": "Members",
+      "type": "array"
+     },
+     "payments": {
+      "items": {
+       "$ref": "#/components/schemas/PaymentOut"
+      },
+      "title": "Payments",
+      "type": "array"
+     },
+     "expenses": {
+      "items": {
+       "$ref": "#/components/schemas/ExpenseOut"
+      },
+      "title": "Expenses",
+      "type": "array"
+     },
+     "more": {
+      "title": "More",
+      "type": "boolean"
+     },
+     "scans": {
+      "items": {
+       "$ref": "#/components/schemas/ScanOut"
+      },
+      "title": "Scans",
+      "type": "array"
+     },
+     "knocks": {
+      "items": {
+       "$ref": "#/components/schemas/KnockSeen"
+      },
+      "title": "Knocks",
+      "type": "array"
+     },
+     "habits": {
+      "items": {
+       "$ref": "#/components/schemas/HabitOut"
+      },
+      "title": "Habits",
+      "type": "array"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "currency",
+     "version",
+     "link",
+     "me",
+     "members",
+     "payments",
+     "expenses",
+     "more",
+     "scans",
+     "knocks",
+     "habits"
+    ],
+    "title": "GroupOut",
+    "type": "object"
+   },
+   "HabitOut": {
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "what": {
+      "title": "What",
+      "type": "string"
+     },
+     "who": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Who",
+      "type": "array"
+     },
+     "asks": {
+      "title": "Asks",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "id",
+     "what",
+     "who",
+     "asks"
+    ],
+    "title": "HabitOut",
+    "type": "object"
+   },
+   "KnockSeen": {
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "member": {
+      "title": "Member",
+      "type": "integer"
+     },
+     "device": {
+      "title": "Device",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "member",
+     "device"
+    ],
+    "title": "KnockSeen",
+    "type": "object"
+   },
+   "LineOut": {
+    "properties": {
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "qty": {
+      "title": "Qty",
+      "type": "integer"
+     },
+     "amount": {
+      "title": "Amount",
+      "type": "integer"
+     },
+     "who": {
+      "items": {
+       "type": "integer"
+      },
+      "title": "Who",
+      "type": "array"
+     },
+     "how": {
+      "title": "How",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "qty",
+     "amount",
+     "who",
+     "how"
+    ],
+    "title": "LineOut",
+    "type": "object"
+   },
+   "MemberOut": {
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "position": {
+      "title": "Position",
+      "type": "integer"
+     },
+     "joined": {
+      "title": "Joined",
+      "type": "boolean"
+     },
+     "balance": {
+      "title": "Balance",
+      "type": "integer"
+     },
+     "left": {
+      "title": "Left",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "position",
+     "joined",
+     "balance",
+     "left"
+    ],
+    "title": "MemberOut",
+    "type": "object"
+   },
+   "PartOut": {
+    "properties": {
+     "member": {
+      "title": "Member",
+      "type": "integer"
+     },
+     "paid": {
+      "title": "Paid",
+      "type": "integer"
+     },
+     "share": {
+      "title": "Share",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "member",
+     "paid",
+     "share"
+    ],
+    "title": "PartOut",
+    "type": "object"
+   },
+   "PaymentOut": {
+    "properties": {
+     "payer": {
+      "title": "Payer",
+      "type": "integer"
+     },
+     "to": {
+      "title": "To",
+      "type": "integer"
+     },
+     "amount": {
+      "title": "Amount",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "payer",
+     "to",
+     "amount"
+    ],
+    "title": "PaymentOut",
+    "type": "object"
+   },
+   "QuestionOut": {
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "title": "Kind",
+      "type": "string"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "detail": {
+      "title": "Detail",
+      "type": "string"
+     },
+     "options": {
+      "items": {
+       "additionalProperties": {
+        "type": "string"
+       },
+       "type": "object"
+      },
+      "title": "Options",
+      "type": "array"
+     },
+     "pick": {
+      "items": {
+       "type": "integer"
+      },
+      "title": "Pick",
+      "type": "array"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "amount": {
+      "title": "Amount",
+      "type": "integer"
+     },
+     "left": {
+      "title": "Left",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "title",
+     "detail",
+     "options",
+     "pick",
+     "name",
+     "amount",
+     "left"
+    ],
+    "title": "QuestionOut",
+    "type": "object"
+   },
+   "ScanOut": {
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "key": {
+      "title": "Key",
+      "type": "string"
+     },
+     "state": {
+      "title": "State",
+      "type": "string"
+     },
+     "text": {
+      "title": "Text",
+      "type": "string"
+     },
+     "error": {
+      "title": "Error",
+      "type": "string"
+     },
+     "question": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/QuestionOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "expense": {
+      "title": "Expense",
+      "type": "string"
+     },
+     "photos": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Photos",
+      "type": "array"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "total": {
+      "title": "Total",
+      "type": "integer"
+     },
+     "lines": {
+      "items": {
+       "additionalProperties": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "integer"
+         }
+        ]
+       },
+       "type": "object"
+      },
+      "title": "Lines",
+      "type": "array"
+     }
+    },
+    "required": [
+     "id",
+     "key",
+     "state",
+     "text",
+     "error",
+     "question",
+     "expense",
+     "photos",
+     "title",
+     "total",
+     "lines"
+    ],
+    "title": "ScanOut",
+    "type": "object"
+   },
+   "GroupIn": {
+    "properties": {
+     "name": {
+      "maxLength": 60,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+     },
+     "me": {
+      "default": "",
+      "maxLength": 40,
+      "title": "Me",
+      "type": "string"
+     },
+     "people": {
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 40,
+      "title": "People",
+      "type": "array"
+     }
+    },
+    "required": [
+     "name"
+    ],
+    "title": "GroupIn",
+    "type": "object"
+   },
+   "GroupChange": {
+    "properties": {
+     "name": {
+      "maxLength": 60,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name"
+    ],
+    "title": "GroupChange",
+    "type": "object"
+   },
+   "Version": {
+    "properties": {
+     "version": {
+      "title": "Version",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "version"
+    ],
+    "title": "Version",
+    "type": "object"
+   },
+   "NameIn": {
+    "properties": {
+     "name": {
+      "maxLength": 40,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name"
+    ],
+    "title": "NameIn",
+    "type": "object"
+   },
+   "ChangeOut": {
+    "properties": {
+     "at": {
+      "format": "date-time",
+      "title": "At",
+      "type": "string"
+     },
+     "who": {
+      "title": "Who",
+      "type": "string"
+     },
+     "text": {
+      "title": "Text",
+      "type": "string"
+     },
+     "expense": {
+      "title": "Expense",
+      "type": "string"
+     }
+    },
+    "required": [
+     "at",
+     "who",
+     "text",
+     "expense"
+    ],
+    "title": "ChangeOut",
+    "type": "object"
+   },
+   "ExpenseIn": {
+    "properties": {
+     "title": {
+      "default": "",
+      "maxLength": 80,
+      "title": "Title",
+      "type": "string"
+     },
+     "amount": {
+      "title": "Amount",
+      "type": "integer"
+     },
+     "payer": {
+      "title": "Payer",
+      "type": "integer"
+     },
+     "weights": {
+      "additionalProperties": {
+       "type": "number"
+      },
+      "title": "Weights",
+      "type": "object"
+     },
+     "at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "At"
+     },
+     "key": {
+      "default": "",
+      "maxLength": 80,
+      "title": "Key",
+      "type": "string"
+     }
+    },
+    "required": [
+     "amount",
+     "payer",
+     "weights"
+    ],
+    "title": "ExpenseIn",
+    "type": "object"
+   },
+   "ExpenseChange": {
+    "properties": {
+     "version": {
+      "title": "Version",
+      "type": "integer"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "maxLength": 80,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Title"
+     },
+     "amount": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Amount"
+     },
+     "payer": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Payer"
+     },
+     "weights": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "type": "number"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Weights"
+     },
+     "at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "At"
+     }
+    },
+    "required": [
+     "version"
+    ],
+    "title": "ExpenseChange",
+    "type": "object"
+   },
+   "Told": {
+    "properties": {
+     "say": {
+      "title": "Say",
+      "type": "string"
+     },
+     "expense": {
+      "$ref": "#/components/schemas/ExpenseOut"
+     }
+    },
+    "required": [
+     "say",
+     "expense"
+    ],
+    "title": "Told",
+    "type": "object"
+   },
+   "Words": {
+    "properties": {
+     "text": {
+      "maxLength": 500,
+      "minLength": 1,
+      "title": "Text",
+      "type": "string"
+     }
+    },
+    "required": [
+     "text"
+    ],
+    "title": "Words",
+    "type": "object"
+   },
+   "PayIn": {
+    "properties": {
+     "payer": {
+      "title": "Payer",
+      "type": "integer"
+     },
+     "to": {
+      "title": "To",
+      "type": "integer"
+     },
+     "amount": {
+      "title": "Amount",
+      "type": "integer"
+     },
+     "key": {
+      "default": "",
+      "maxLength": 80,
+      "title": "Key",
+      "type": "string"
+     }
+    },
+    "required": [
+     "payer",
+     "to",
+     "amount"
+    ],
+    "title": "PayIn",
+    "type": "object"
+   },
+   "Sentence": {
+    "properties": {
+     "text": {
+      "maxLength": 500,
+      "minLength": 1,
+      "title": "Text",
+      "type": "string"
+     },
+     "key": {
+      "default": "",
+      "maxLength": 80,
+      "title": "Key",
+      "type": "string"
+     },
+     "at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "At"
+     }
+    },
+    "required": [
+     "text"
+    ],
+    "title": "Sentence",
+    "type": "object"
+   },
+   "Answer": {
+    "properties": {
+     "question": {
+      "title": "Question",
+      "type": "string"
+     },
+     "value": {
+      "default": "",
+      "title": "Value",
+      "type": "string"
+     },
+     "who": {
+      "items": {
+       "type": "integer"
+      },
+      "title": "Who",
+      "type": "array"
+     },
+     "text": {
+      "default": "",
+      "maxLength": 500,
+      "title": "Text",
+      "type": "string"
+     }
+    },
+    "required": [
+     "question"
+    ],
+    "title": "Answer",
+    "type": "object"
+   }
+  },
+  "securitySchemes": {
+   "Session": {
+    "type": "apiKey",
+    "in": "cookie",
+    "name": "sessionid"
+   }
+  }
+ },
+ "servers": []
+}

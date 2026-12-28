@@ -1,0 +1,577 @@
+"""Groups, expenses and scans. A group somebody isn't in doesn't exist for them: 404, never 403."""
+
+from datetime import datetime
+from fractions import Fraction
+
+from django.conf import settings
+from django.http import FileResponse
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from ninja import File, Form, Router, Schema, Status
+from ninja.errors import HttpError
+from ninja.files import UploadedFile
+from pydantic import Field
+
+from .. import ledger, money, scans
+from ..decide import paise
+from ..models import Expense, Group, Knock, Member, Scan, new_link, visible_photos
+from .auth import session
+
+router = Router(tags=["groups"], auth=session)
+PAGE = 40
+
+
+# ---- what comes out ----------------------------------------------------------------------------------------
+
+
+class MemberOut(Schema):
+    id: int
+    name: str
+    position: int
+    joined: bool
+    balance: int
+    left: bool
+
+
+class PaymentOut(Schema):
+    payer: int
+    to: int
+    amount: int
+
+
+class PartOut(Schema):
+    member: int
+    paid: int
+    share: int
+
+
+class LineOut(Schema):
+    name: str
+    qty: int
+    amount: int
+    who: list[int]
+    how: str
+
+
+class ChargeOut(Schema):
+    name: str
+    amount: int
+
+
+class BillOut(Schema):
+    items: list[LineOut]
+    charges: list[ChargeOut]
+
+
+class ExpenseOut(Schema):
+    id: str
+    kind: str
+    title: str
+    amount: int
+    at: datetime
+    version: int
+    parts: list[PartOut]
+    bill: BillOut | None
+    photos: list[str]
+    by: str
+    deleted: bool
+
+
+class QuestionOut(Schema):
+    id: str
+    kind: str
+    title: str
+    detail: str
+    options: list[dict[str, str]]
+    pick: list[int]
+    name: str
+    amount: int
+    left: int
+
+
+class ScanOut(Schema):
+    id: str
+    key: str
+    state: str
+    text: str
+    error: str
+    question: QuestionOut | None
+    expense: str
+    photos: list[str]
+    # What has been read so far, for the lines on the screen.
+    title: str
+    total: int
+    lines: list[dict[str, str | int]]
+
+
+class KnockSeen(Schema):
+    id: str
+    member: int
+    device: str
+
+
+class HabitOut(Schema):
+    id: int
+    what: str
+    who: list[str]
+    asks: bool
+
+
+class GroupOut(Schema):
+    id: str
+    name: str
+    currency: str
+    version: int
+    link: str
+    me: int
+    members: list[MemberOut]
+    payments: list[PaymentOut]
+    expenses: list[ExpenseOut]
+    more: bool
+    scans: list[ScanOut]
+    knocks: list[KnockSeen]
+    habits: list[HabitOut]
+
+
+class GroupRow(Schema):
+    id: str
+    name: str
+    currency: str
+    balance: int
+    people: list[str]
+    seats: list[int]
+    last_at: datetime | None
+
+
+class ChangeOut(Schema):
+    at: datetime
+    who: str
+    text: str
+    expense: str
+
+
+def expense_out(e: Expense) -> dict:
+    scan = getattr(e, "scan", None)
+    return {
+        "id": str(e.pk),
+        "kind": e.kind,
+        "title": e.title,
+        "amount": e.amount,
+        "at": e.at,
+        "version": e.version,
+        "parts": [{"member": p.member_id, "paid": p.paid, "share": p.share} for p in e.parts.all()],
+        "bill": e.bill,
+        "photos": [str(p.pk) for p in scan.photos.all()] if scan else [],
+        "by": e.created_by.name if e.created_by else "",
+        "deleted": e.deleted_at is not None,
+    }
+
+
+def full(expenses):
+    return expenses.select_related("created_by", "scan").prefetch_related("parts", "scan__photos")
+
+
+def scan_out(s: Scan) -> dict:
+    if scans.is_stuck(s):
+        s.state, s.error = Scan.UNREAD, "Reading was interrupted. Try again."
+    title, total, lines = "", 0, []
+    if s.first:
+        bill = scans.readings(s)[2]
+        title, total = bill.title[:80], paise(bill.total)
+        lines = [{"name": i.name[:60], "qty": max(1, i.qty), "amount": paise(i.amount)} for i in bill.items]
+        lines += [{"name": c.name[:60], "qty": 0, "amount": paise(c.amount)} for c in bill.charges]
+    return {
+        "id": str(s.pk),
+        "key": s.key or "",
+        "state": s.state,
+        "text": s.text,
+        "error": s.error,
+        "question": s.question,
+        "expense": str(s.expense_id or ""),
+        "photos": [str(p.pk) for p in s.photos.all()],
+        "title": title,
+        "total": total,
+        "lines": lines,
+    }
+
+
+def group_out(group: Group, user) -> dict:
+    balances = group.balances()
+    members = list(group.members.all())
+    page = list(full(group.expenses.filter(deleted_at=None))[: PAGE + 1])
+    names = {m.pk: m for m in members}
+    return {
+        "id": str(group.pk),
+        "name": group.name,
+        "currency": group.currency,
+        "version": group.version,
+        "link": f"{settings.ORIGIN}/join/{group.link}",
+        "me": next(m.pk for m in members if m.user_id == user.pk and not m.left_at),
+        "members": [
+            {
+                "id": m.pk,
+                "name": m.name,
+                "position": m.position,
+                "joined": m.user_id is not None,
+                "balance": balances[m.pk],
+                "left": m.left_at is not None,
+            }
+            for m in members
+        ],
+        "payments": [{"payer": a, "to": b, "amount": v} for a, b, v in money.payments(balances)],
+        "expenses": [expense_out(e) for e in page[:PAGE]],
+        "more": len(page) > PAGE,
+        "scans": [
+            scan_out(s) for s in group.scans.filter(user=user, state__in=Scan.OPEN).prefetch_related("photos")
+        ],
+        "knocks": [
+            {"id": str(k.pk), "member": k.member_id, "device": k.device}
+            for k in Knock.waiting().filter(member__in=names)
+        ],
+        "habits": scans.habit_words(group),
+    }
+
+
+def _group(request, pk) -> Group:
+    return get_object_or_404(Group.objects.of(request.user), pk=pk)
+
+
+def _expense(request, pk) -> Expense:
+    return get_object_or_404(
+        Expense.objects.filter(group__in=Group.objects.of(request.user)).select_related("group"), pk=pk
+    )
+
+
+# ---- groups ------------------------------------------------------------------------------------------------
+
+
+@router.get("/groups", response=list[GroupRow])
+def groups(request):
+    rows = []
+    for g in Group.objects.of(request.user).prefetch_related("members"):
+        here = [m for m in g.members.all() if not m.left_at]
+        me = next(m for m in here if m.user_id == request.user.pk)
+        last = (
+            g.expenses.filter(deleted_at=None)
+            .values_list("created_at", flat=True)
+            .order_by("-created_at")
+            .first()
+        )
+        rows.append(
+            {
+                "id": str(g.pk),
+                "name": g.name,
+                "currency": g.currency,
+                "balance": g.balances()[me.pk],
+                "people": [m.name for m in here],
+                "seats": [m.position for m in here],
+                "last_at": last or g.created_at,
+            }
+        )
+    return sorted(rows, key=lambda r: r["last_at"], reverse=True)
+
+
+class GroupIn(Schema):
+    name: str = Field(min_length=1, max_length=60)
+    me: str = Field("", max_length=40)
+    people: list[str] = Field(default_factory=list, max_length=40)
+
+
+@router.post("/groups", response=GroupOut)
+def new_group(request, body: GroupIn):
+    from django.db import transaction
+
+    with transaction.atomic():
+        group = Group.objects.create(name=body.name.strip(), created_by=request.user)
+        me = ledger.seat(group, body.me or request.user.name, request.user)
+        for name in body.people:
+            if name.strip():
+                ledger.seat(group, name)
+        ledger.record(group, me.name, "started the group")
+    group.refresh_from_db()
+    return group_out(group, request.user)
+
+
+@router.get("/groups/{uuid:pk}", response=GroupOut)
+def group(request, pk):
+    return group_out(_group(request, pk), request.user)
+
+
+class Version(Schema):
+    version: int
+
+
+@router.get("/groups/{uuid:pk}/version", response=Version)
+def version(request, pk):
+    """Is there anything new? Phones ask this every few seconds, so it costs one small query."""
+    return _group(request, pk)
+
+
+class GroupChange(Schema):
+    name: str = Field(min_length=1, max_length=60)
+
+
+@router.patch("/groups/{uuid:pk}", response=GroupOut)
+def rename_group(request, pk, body: GroupChange):
+    g = _group(request, pk)
+    Group.objects.filter(pk=g.pk).update(name=body.name.strip())
+    ledger.record(g, ledger.member_of(g, request.user).name, f"renamed the group to {body.name.strip()}")
+    return group_out(_group(request, pk), request.user)
+
+
+@router.post("/groups/{uuid:pk}/link", response=GroupOut)
+def replace_link(request, pk):
+    """The old link stops working. Everybody who is in stays in."""
+    g = _group(request, pk)
+    Group.objects.filter(pk=g.pk).update(link=new_link())
+    ledger.record(g, ledger.member_of(g, request.user).name, "replaced the group's link")
+    return group_out(_group(request, pk), request.user)
+
+
+class NameIn(Schema):
+    name: str = Field(min_length=1, max_length=40)
+
+
+@router.post("/groups/{uuid:pk}/members", response=GroupOut)
+def add_member(request, pk, body: NameIn):
+    g = _group(request, pk)
+    new = ledger.seat(g, body.name)
+    ledger.record(g, ledger.member_of(g, request.user).name, f"added {new.name}")
+    return group_out(_group(request, pk), request.user)
+
+
+@router.patch("/members/{int:pk}", response=GroupOut)
+def rename_member(request, pk: int, body: NameIn):
+    m = get_object_or_404(Member, pk=pk, group__in=Group.objects.of(request.user))
+    name, old = " ".join(body.name.split()), m.name
+    if m.group.members.filter(name__iexact=name, left_at=None).exclude(pk=pk).exists():
+        raise ledger.Wrong(f"There's already a {name} in this group.")
+    m.name = name
+    m.save()
+    ledger.record(m.group, ledger.member_of(m.group, request.user).name, f"renamed {old} to {name}")
+    return group_out(_group(request, m.group_id), request.user)
+
+
+@router.delete("/members/{int:pk}", response={204: None})
+def remove_member(request, pk: int):
+    """Leave, or take somebody out. Only when they are quits: nobody disappears with a debt."""
+    m = get_object_or_404(Member, pk=pk, left_at=None, group__in=Group.objects.of(request.user))
+    if m.group.balances()[m.pk]:
+        raise ledger.Wrong(f"{m.name} isn't quits yet. Settle up first.")
+    who = ledger.member_of(m.group, request.user).name
+    m.left_at, m.user = timezone.now(), None
+    m.save()
+    ledger.record(m.group, who, "left" if who == m.name else f"took {m.name} out")
+    return Status(204, None)
+
+
+@router.get("/groups/{uuid:pk}/changes", response=list[ChangeOut])
+def changes(request, pk):
+    return [
+        {"at": c.at, "who": c.who, "text": c.text, "expense": str(c.expense_id or "")}
+        for c in _group(request, pk).changes.all()[:200]
+    ]
+
+
+@router.delete("/habits/{int:pk}", response={204: None})
+def forget(request, pk: int):
+    for g in Group.objects.of(request.user).filter(habits__pk=pk):
+        g.habits.filter(pk=pk).delete()
+        g.touch()
+    return Status(204, None)
+
+
+# ---- expenses ----------------------------------------------------------------------------------------------
+
+
+class ExpenseIn(Schema):
+    title: str = Field("", max_length=80)
+    amount: int
+    payer: int
+    # How it is shared: a weight each. Equal weights split evenly.
+    weights: dict[int, float]
+    at: datetime | None = None
+    key: str = Field("", max_length=80)
+
+
+class ExpenseChange(Schema):
+    version: int
+    title: str | None = Field(None, max_length=80)
+    amount: int | None = None
+    payer: int | None = None
+    weights: dict[int, float] | None = None
+    at: datetime | None = None
+
+
+def _weights(given: dict[int, float]) -> dict[int, Fraction]:
+    try:
+        out = {m: Fraction(str(w)) for m, w in given.items()}
+    except ValueError as e:
+        raise ledger.Wrong("Those shares don't work.") from e
+    if not any(w > 0 for w in out.values()):
+        raise ledger.Wrong("Somebody has to be in it.")
+    return out
+
+
+@router.get("/groups/{uuid:pk}/expenses", response=list[ExpenseOut])
+def older(request, pk, before: datetime):
+    return [
+        expense_out(e)
+        for e in full(_group(request, pk).expenses.filter(deleted_at=None, at__lt=before))[:PAGE]
+    ]
+
+
+@router.post("/groups/{uuid:pk}/expenses", response=ExpenseOut)
+def add_expense(request, pk, body: ExpenseIn):
+    g = _group(request, pk)
+    if not body.amount:
+        raise ledger.Wrong("How much was it?")
+    e = ledger.add(
+        g,
+        request.user,
+        title=body.title,
+        amount=body.amount,
+        paid={body.payer: body.amount},
+        shares=money.split(body.amount, _weights(body.weights), first=body.payer),
+        at=min(body.at or timezone.now(), timezone.now()),
+        key=body.key or None,
+    )
+    return expense_out(full(Expense.objects).get(pk=e.pk))
+
+
+@router.get("/expenses/{uuid:pk}", response=ExpenseOut)
+def expense(request, pk):
+    return expense_out(full(Expense.objects).get(pk=_expense(request, pk).pk))
+
+
+@router.patch("/expenses/{uuid:pk}", response=ExpenseOut)
+def change_expense(request, pk, body: ExpenseChange):
+    e = _expense(request, pk)
+    amount = body.amount if body.amount is not None else e.amount
+    changed = {"title": body.title, "at": body.at}
+    old = {p.member_id: p for p in e.parts.all()}
+    payer = body.payer or max(old, key=lambda m: old[m].paid)
+    if body.amount is not None or body.payer is not None:
+        changed |= {"amount": amount, "paid": {payer: amount}}
+    if body.weights is not None:
+        # By hand now, so the lines of the bill no longer explain the shares.
+        changed |= {"shares": money.split(amount, _weights(body.weights), first=payer), "bill": None}
+    elif body.amount is not None:
+        changed |= {
+            "shares": money.split(amount, {m: abs(p.share) for m, p in old.items()}, first=payer),
+            "bill": None,
+        }
+    ledger.change(e, request.user, body.version, **changed)
+    return expense_out(full(Expense.objects).get(pk=pk))
+
+
+@router.delete("/expenses/{uuid:pk}", response={204: None})
+def remove_expense(request, pk):
+    ledger.remove(_expense(request, pk), request.user)
+    return Status(204, None)
+
+
+@router.post("/expenses/{uuid:pk}/restore", response=ExpenseOut)
+def restore_expense(request, pk):
+    ledger.restore(_expense(request, pk), request.user)
+    return expense_out(full(Expense.objects).get(pk=pk))
+
+
+class Words(Schema):
+    text: str = Field(min_length=1, max_length=500)
+
+
+class Told(Schema):
+    say: str
+    expense: ExpenseOut
+
+
+@router.post("/expenses/{uuid:pk}/tell", response=Told)
+def tell(request, pk, body: Words):
+    """ "Meera had no beer." The split changes, and the answer says how."""
+    _, say = scans.tell(_expense(request, pk), request.user, body.text)
+    return {"say": say, "expense": expense_out(full(Expense.objects).get(pk=pk))}
+
+
+class PayIn(Schema):
+    payer: int
+    to: int
+    amount: int
+    key: str = Field("", max_length=80)
+
+
+@router.post("/groups/{uuid:pk}/payments", response=ExpenseOut)
+def pay(request, pk, body: PayIn):
+    e = ledger.pay(_group(request, pk), request.user, body.payer, body.to, body.amount, body.key or None)
+    return expense_out(full(Expense.objects).get(pk=e.pk))
+
+
+# ---- photos and sentences ----------------------------------------------------------------------------------
+
+
+def _scan(request, pk) -> Scan:
+    # Only whoever sent it: the question is theirs to answer.
+    return get_object_or_404(Scan, pk=pk, user=request.user, group__in=Group.objects.of(request.user))
+
+
+@router.post("/groups/{uuid:pk}/scans", response=ScanOut)
+def scan(request, pk, photos: File[list[UploadedFile]], at: Form[datetime | None] = None):
+    """Photos of one bill. Answers when it is saved, or with the first question."""
+    g = _group(request, pk)
+    if not 1 <= len(photos) <= settings.MAX_PHOTOS:
+        raise HttpError(422, f"{settings.MAX_PHOTOS} photos is the most for one bill.")
+    if any(p.size > settings.MAX_PHOTO_BYTES for p in photos):
+        raise HttpError(422, "That photo is too large.")
+    key = request.headers.get("Idempotency-Key", "")[:80]
+    return scan_out(scans.start(g, request.user, [p.read() for p in photos], at, key))
+
+
+class Sentence(Words):
+    key: str = Field("", max_length=80)
+    at: datetime | None = None
+
+
+@router.post("/groups/{uuid:pk}/sentences", response=ScanOut)
+def sentence(request, pk, body: Sentence):
+    return scan_out(scans.start(_group(request, pk), request.user, [], body.at, body.key, body.text))
+
+
+@router.get("/scans/{uuid:pk}", response=ScanOut)
+def one_scan(request, pk):
+    return scan_out(_scan(request, pk))
+
+
+class Answer(Schema):
+    question: str
+    value: str = ""
+    who: list[int] = Field(default_factory=list)
+    text: str = Field("", max_length=500)
+
+
+@router.post("/scans/{uuid:pk}/answer", response=ScanOut)
+def answer(request, pk, body: Answer):
+    return scan_out(scans.answer(_scan(request, pk), body.question, body.value, body.who, body.text))
+
+
+@router.post("/scans/{uuid:pk}/retry", response=ScanOut)
+def retry(request, pk):
+    s = _scan(request, pk)
+    if s.state == Scan.UNREAD or scans.is_stuck(s):
+        if s.first and not s.error.startswith("Reading"):
+            Scan.objects.filter(pk=pk).update(first=None, second=None)  # nothing was found in it: look again
+        s = scans.read(s)
+    return scan_out(s)
+
+
+@router.delete("/scans/{uuid:pk}", response={204: None})
+def drop_scan(request, pk):
+    scans.discard(_scan(request, pk))
+    return Status(204, None)
+
+
+@router.get("/photos/{uuid:pk}")
+def photo(request, pk):
+    p = get_object_or_404(visible_photos(request.user), pk=pk)
+    response = FileResponse(p.path.open("rb"), content_type="image/jpeg")
+    response["Cache-Control"] = "private, max-age=31536000, immutable"
+    return response
