@@ -1,7 +1,11 @@
 """Groups, the people in them, and what they spent.
 
-A member is a name in a group. A user is a phone (or several) that has claimed names. Money always belongs to
-members, so somebody who never joins can still owe and be owed.
+A profile is a person: one name and one UPI ID, however many groups they are in. A member is that person in one
+group. A user is somebody with a phone who can sign in. Money always belongs to members, so somebody who never
+joins can still owe and be owed.
+
+What a user may see hangs on `Member.user`, never on the profile. Two groups can share the profile of somebody
+who hasn't been let into the second one yet.
 
 Everything a user may see goes through `Group.objects.of(user)`. Balances are never stored: they are the sum
 of all parts, so fixing an old expense corrects everything after it.
@@ -35,6 +39,7 @@ class UserManager(BaseUserManager):
         user = self.model(handle=(handle or f"u{secrets.token_hex(6)}").lower(), name=name, **extra)
         user.set_unusable_password()  # a group link or a passkey, never a password
         user.save()
+        Profile.objects.create(user=user, name=name)
         return user
 
 
@@ -52,6 +57,20 @@ class User(AbstractBaseUser):
 
     def __str__(self):
         return self.handle
+
+
+class Profile(models.Model):
+    """A person, the same one in every group. Without a user it's somebody who hasn't joined anywhere."""
+
+    user = models.OneToOneField(User, on_delete=models.CASCADE, null=True, related_name="profile")
+    name = models.CharField(max_length=40)
+    # Where to pay them. Once they have joined, only they can change it: otherwise anybody in a group could
+    # send everybody's payments somewhere else.
+    upi = models.CharField(max_length=120, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return self.name
 
 
 class Passkey(models.Model):
@@ -96,7 +115,11 @@ class SignInLink(models.Model):
 
 class GroupQuerySet(models.QuerySet):
     def of(self, user):
-        return self.filter(members__user=user, members__left_at=None).distinct()
+        """The groups somebody is in. A deleted one is gone for everybody at once."""
+        return self.filter(members__user=user, members__left_at=None, deleted_at=None).distinct()
+
+    def deleted_for(self, user):
+        return self.filter(members__user=user, members__left_at=None).exclude(deleted_at=None).distinct()
 
 
 class Group(models.Model):
@@ -110,6 +133,11 @@ class Group(models.Model):
     # Changes with every write, so phones can ask cheaply whether anything is new.
     version = models.PositiveIntegerField(default=1)
     external_id = models.CharField(max_length=80, null=True, unique=True)  # noqa: DJ001 - NULLs don't collide
+    # Deleted groups wait KEEP_DELETED days, in case it was a mistake.
+    deleted_at = models.DateTimeField(null=True)
+    deleted_by = models.CharField(max_length=40, blank=True, default="")
+
+    KEEP_DELETED = 30
 
     objects = GroupQuerySet.as_manager()
 
@@ -129,13 +157,21 @@ class Group(models.Model):
 
 
 class Member(models.Model):
+    MEMBER, ADMIN = "member", "admin"
+
     group = models.ForeignKey(Group, on_delete=models.CASCADE, related_name="members")
+    profile = models.ForeignKey(Profile, on_delete=models.PROTECT, related_name="members")
     user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name="memberships")
-    name = models.CharField(max_length=40)
+    name = models.CharField(max_length=40)  # what they're called here; normally the profile's name
+    role = models.CharField(max_length=10, choices=[(r, r) for r in (MEMBER, ADMIN)], default=MEMBER)
+    # How many people they count as when something is split evenly: 2 for a couple, 0 for "only when picked".
+    weight = models.DecimalField(max_digits=4, decimal_places=2, default=1)
     position = models.PositiveSmallIntegerField()  # the seat at the table, and with it the colour
+    archived_at = models.DateTimeField(null=True)  # out of the way in this person's own list
     created_at = models.DateTimeField(auto_now_add=True)
     left_at = models.DateTimeField(null=True)
     external_id = models.CharField(max_length=80, blank=True, default="")
+    aliases = models.JSONField(default=list)  # external ids of members that were merged into this one
 
     class Meta:
         ordering = ["position"]
@@ -149,12 +185,15 @@ class Member(models.Model):
 
 
 class Knock(models.Model):
-    """A second phone that says it is somebody who already joined. Somebody has to let it in."""
+    """Somebody has to be let in: a second phone that says it is somebody who already joined, or a person who
+    joined another group and is in this one by name."""
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     member = models.ForeignKey(Member, on_delete=models.CASCADE, related_name="knocks")
     device = models.CharField(max_length=40)
     created_at = models.DateTimeField(auto_now_add=True)
+    # Who asks, when they have joined somewhere else already.
+    wants = models.ForeignKey(User, on_delete=models.CASCADE, null=True, related_name="+")
     # The user the waiting phone becomes. Set when it is let in.
     user = models.ForeignKey(User, on_delete=models.CASCADE, null=True, related_name="+")
     closed_at = models.DateTimeField(null=True)
@@ -164,7 +203,12 @@ class Knock(models.Model):
 
     @classmethod
     def waiting(cls):
-        return cls.objects.filter(closed_at=None, created_at__gt=timezone.now() - timedelta(hours=12))
+        # A phone waits in somebody's hand; a person who is in another group can wait longer.
+        now = timezone.now()
+        fresh = Q(wants=None, created_at__gt=now - timedelta(hours=12))
+        return cls.objects.filter(
+            fresh | Q(wants__isnull=False, created_at__gt=now - timedelta(days=30)), closed_at=None
+        )
 
 
 # ---- money -------------------------------------------------------------------------------------------------

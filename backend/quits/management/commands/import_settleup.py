@@ -26,6 +26,8 @@ class Command(BaseCommand):
             if r.problem:
                 failed += 1
                 self.stdout.write(f"NOT brought over: {r.name}. {r.problem}")
+            elif r.note:
+                self.stdout.write(f"{r.name}: {r.note}")
             else:
                 self.stdout.write(f"{r.name}: {r.new} new, {r.changed} changed, {r.same} already here")
         if failed:

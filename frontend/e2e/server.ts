@@ -37,15 +37,15 @@ export function script(answers: { first?: unknown[]; second?: unknown[]; underst
 
 let n = 0;
 /** Somebody signed in, in a group with these people. Returns the group's address and its link. */
-export async function group(page: Page, people: string[], { me = "Rithvik", name = "Gokarna trip" } = {}) {
-  const handle = `p${Date.now()}${n++}`;
+export async function group(page: Page, people: string[], { me = "Rithvik", name = "Gokarna trip", as = "" } = {}) {
+  const handle = as || `p${Date.now()}${n++}`;
   const out = JSON.parse(manage("shell", "-v", "0", "-c", `
 import json
 from importlib import import_module
 from django.conf import settings
 from quits import ledger
 from quits.models import Group, User
-u = User.objects.create_user(${JSON.stringify(me)}, "${handle}")
+u = User.objects.filter(handle="${handle}").first() or User.objects.create_user(${JSON.stringify(me)}, "${handle}")
 g = Group.objects.create(name=${JSON.stringify(name)}, created_by=u)
 ledger.seat(g, u.name, u)
 for name in ${JSON.stringify(people)}: ledger.seat(g, name)
@@ -55,7 +55,7 @@ s["_auth_user_hash"] = u.get_session_auth_hash()
 s.create()
 print(json.dumps({"key": s.session_key, "group": str(g.pk), "link": g.link}))`).split("\n").at(-1)!);
   await page.context().addCookies([{ name: "sessionid", value: out.key, url: ORIGIN }]);
-  return { url: `/g/${out.group}`, link: `/join/${out.link}` };
+  return { url: `/g/${out.group}`, link: `/join/${out.link}`, handle };
 }
 
 /** A fingerprint reader that always says yes. Chromium only. */
@@ -67,13 +67,15 @@ export async function fingerprint(page: Page) {
   });
 }
 
-/** Every test fails on a script error or a blocked request, whatever else it checks. */
+/** Every test fails on a script error or a blocked request, whatever else it checks. (Safari calls a request that
+ *  was cut off by leaving the page an access control problem. Everything here is one origin.) */
 export const test = base.extend<{ quiet: void }>({
   quiet: [
     async ({ page }, use) => {
       const errors: string[] = [];
-      page.on("pageerror", (e) => errors.push(String(e)));
-      page.on("console", (m) => m.type() === "error" && !/Failed to load resource/.test(m.text()) && errors.push(m.text()));
+      const note = (text: string) => /Failed to load resource|^Fetch API cannot load \S+ ?\S+ due to access control checks\.$/.test(text) || errors.push(text);
+      page.on("pageerror", (e) => note(String(e)));
+      page.on("console", (m) => m.type() === "error" && note(m.text()));
       await use();
       if (errors.length) throw new Error(`The page reported errors:\n${errors.join("\n")}`);
     },

@@ -57,8 +57,13 @@ def test_payments_settle_everything():
 
 def test_two_pairs_need_two_payments():
     # Largest against largest would take three.
-    assert len(payments({"a": -7, "b": -5, "c": 5, "d": 7})) == 2
-    assert len(payments({"a": 6, "b": 4, "c": -3, "d": -3, "e": -4})) == 3
+    assert len(payments({"a": -7_00, "b": -5_00, "c": 5_00, "d": 7_00})) == 2
+    assert len(payments({"a": 6_00, "b": 4_00, "c": -3_00, "d": -3_00, "e": -4_00})) == 3
+
+
+def test_dust_is_left_lying():
+    assert payments({"a": 99, "b": -99}) == []
+    assert payments({"a": 500_40, "b": -500_00, "c": -40}) == [("b", "a", 500_00)]
 
 
 def test_a_crowd_is_settled_too():

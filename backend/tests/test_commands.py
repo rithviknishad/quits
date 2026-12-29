@@ -5,6 +5,7 @@ import pytest
 from django.core.management import CommandError, call_command
 from django.test import Client
 
+from quits import people
 from quits.models import Expense, Group, User
 
 pytestmark = pytest.mark.django_db
@@ -76,6 +77,13 @@ def test_coming_over_from_settle_up(monkeypatch):
     assert Group.objects.of(me).count() == 1
     assert Expense.objects.get(external_id="t2").kind == "payment"
 
+    # Kiran counts as two there. And what was deleted here stays deleted.
+    couple = json.loads(first)
+    couple["groups"][0]["members"][1]["weight"] = "2"
+    run("import_settleup", "--owner", "me", stdin=json.dumps(couple), monkeypatch=monkeypatch)
+    assert Group.objects.get().members.get(name="Asha").weight == 2
+    assert Group.objects.get().members.get(user=me).role == "admin"
+
     # Again: one changed there, one removed there, one new.
     again = dump(
         rent | {"items": [{"amount": "1200", "forWhom": [{"memberId": "b", "weight": "1"}]}]},
@@ -86,6 +94,23 @@ def test_coming_over_from_settle_up(monkeypatch):
     )
     out = run("import_settleup", "--owner", "me", stdin=again, monkeypatch=monkeypatch)
     assert out == "Flat: 1 new, 2 changed, 2 already here\n" and balances()["Rithvik"] == 1000_00
+
+
+def test_what_was_deleted_or_merged_here_stays_that_way(monkeypatch):
+    run("create_owner", "me", "--name", "Me")
+    rent = tx("Rent", 900, "a", {"a": 1, "b": 1, "c": 1})
+    doc = dump(rent, debts=[("b", "a", "300"), ("c", "a", "300")])
+    run("import_settleup", "--owner", "me", stdin=doc, monkeypatch=monkeypatch)
+    g, me = Group.objects.get(), User.objects.get()
+    people.merge(g.members.get(name="Asha"), g.members.get(name="Asha 2"), me)
+    out = run("import_settleup", "--owner", "me", stdin=doc, monkeypatch=monkeypatch)
+    assert out == "Flat: 0 new, 0 changed, 1 already here\n" and balances() == {
+        "Rithvik": 600_00,
+        "Asha": -600_00,
+    }
+    people.delete_group(g, me)
+    out = run("import_settleup", "--owner", "me", stdin=doc, monkeypatch=monkeypatch)
+    assert out == "Flat: deleted here, so it's left alone\n" and Group.objects.get().deleted_at
 
 
 def test_a_group_that_does_not_match_is_not_kept(monkeypatch):

@@ -2,8 +2,10 @@
 
 from datetime import datetime
 from fractions import Fraction
+from typing import Literal
 
 from django.conf import settings
+from django.db import transaction
 from django.http import FileResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -12,10 +14,11 @@ from ninja.errors import HttpError
 from ninja.files import UploadedFile
 from pydantic import Field
 
-from .. import ledger, money, scans
+from .. import ledger, money, people, scans
 from ..decide import paise, weigh
-from ..models import Expense, Group, Knock, Member, Scan, new_link, visible_photos
+from ..models import Expense, Group, Knock, Member, Profile, Scan, new_link, visible_photos
 from .auth import session
+from .limits import per_person
 
 router = Router(tags=["groups"], auth=session)
 PAGE = 40
@@ -29,6 +32,9 @@ class MemberOut(Schema):
     name: str
     position: int
     joined: bool
+    role: str  # admin or member
+    weight: float  # how many people they count as
+    upi: str  # from their profile, the same in every group
     balance: int
     left: bool
 
@@ -109,6 +115,7 @@ class KnockSeen(Schema):
     id: str
     member: int
     device: str
+    elsewhere: bool  # they have joined another group, and are only a name here
 
 
 class HabitOut(Schema):
@@ -143,6 +150,7 @@ class GroupRow(Schema):
     people: list[str]
     seats: list[int]
     last_at: datetime | None
+    archived: bool
 
 
 class ChangeOut(Schema):
@@ -199,7 +207,7 @@ def scan_out(s: Scan) -> dict:
 
 def group_out(group: Group, user) -> dict:
     balances = group.balances()
-    members = list(group.members.all())
+    members = list(group.members.select_related("profile"))
     page = list(full(group.expenses.filter(deleted_at=None))[: PAGE + 1])
     names = {m.pk: m for m in members}
     me = next(m.pk for m in members if m.user_id == user.pk and not m.left_at)
@@ -217,7 +225,10 @@ def group_out(group: Group, user) -> dict:
                 "name": m.name,
                 "position": m.position,
                 "joined": m.user_id is not None,
-                "balance": balances[m.pk],
+                "role": m.role,
+                "weight": float(m.weight),
+                "upi": "" if m.left_at else m.profile.upi,
+                "balance": money.owed(balances[m.pk]),
                 "left": m.left_at is not None,
             }
             for m in members
@@ -229,7 +240,7 @@ def group_out(group: Group, user) -> dict:
             scan_out(s) for s in group.scans.filter(user=user, state__in=Scan.OPEN).prefetch_related("photos")
         ],
         "knocks": [
-            {"id": str(k.pk), "member": k.member_id, "device": k.device}
+            {"id": str(k.pk), "member": k.member_id, "device": k.device, "elsewhere": k.wants_id is not None}
             for k in Knock.waiting().filter(member__in=names)
         ],
         "habits": scans.habit_words(group),
@@ -251,6 +262,7 @@ def _expense(request, pk) -> Expense:
 
 @router.get("/groups", response=list[GroupRow])
 def groups(request):
+    people.purge()  # nothing to do almost always, and this is a quiet place to do it
     rows = []
     for g in Group.objects.of(request.user).prefetch_related("members"):
         here = [m for m in g.members.all() if not m.left_at]
@@ -266,13 +278,41 @@ def groups(request):
                 "id": str(g.pk),
                 "name": g.name,
                 "currency": g.currency,
-                "balance": g.balances()[me.pk],
+                "balance": money.owed(g.balances()[me.pk]),
                 "people": [m.name for m in here],
                 "seats": [m.position for m in here],
                 "last_at": last or g.created_at,
+                "archived": me.archived_at is not None,
             }
         )
     return sorted(rows, key=lambda r: r["last_at"], reverse=True)
+
+
+class DeletedRow(Schema):
+    id: str
+    name: str
+    by: str
+    at: datetime
+    days: int  # until it's gone for good
+    mine: bool  # may this person bring it back?
+
+
+@router.get("/groups/deleted", response=list[DeletedRow])
+def deleted_groups(request):
+    rows = []
+    for g in Group.objects.deleted_for(request.user).order_by("-deleted_at"):
+        left = Group.KEEP_DELETED - (timezone.now() - g.deleted_at).days
+        rows.append(
+            {
+                "id": str(g.pk),
+                "name": g.name,
+                "by": g.deleted_by,
+                "at": g.deleted_at,
+                "days": max(1, left),
+                "mine": people.is_admin(g, request.user),
+            }
+        )
+    return rows
 
 
 class GroupIn(Schema):
@@ -281,10 +321,8 @@ class GroupIn(Schema):
     people: list[str] = Field(default_factory=list, max_length=40)
 
 
-@router.post("/groups", response=GroupOut)
+@router.post("/groups", response=GroupOut, throttle=per_person("20/h"))
 def new_group(request, body: GroupIn):
-    from django.db import transaction
-
     with transaction.atomic():
         group = Group.objects.create(name=body.name.strip(), created_by=request.user)
         me = ledger.seat(group, body.me or request.user.name, request.user)
@@ -315,9 +353,35 @@ class GroupChange(Schema):
     name: str = Field(min_length=1, max_length=60)
 
 
+@router.delete("/groups/{uuid:pk}", response={204: None})
+def delete_group(request, pk):
+    """Gone for everybody at once, and back again for KEEP_DELETED days if it was a mistake."""
+    people.delete_group(_group(request, pk), request.user)
+    return Status(204, None)
+
+
+@router.post("/groups/{uuid:pk}/restore", response=GroupOut)
+def restore_group(request, pk):
+    people.bring_back(get_object_or_404(Group.objects.deleted_for(request.user), pk=pk), request.user)
+    return group_out(_group(request, pk), request.user)
+
+
+class Archive(Schema):
+    on: bool
+
+
+@router.post("/groups/{uuid:pk}/archive", response={204: None})
+def archive(request, pk, body: Archive):
+    """Out of the way, only in this person's list. A new expense brings it back."""
+    ledger.member_of(_group(request, pk), request.user)
+    Member.objects.filter(group=pk, user=request.user).update(archived_at=timezone.now() if body.on else None)
+    return Status(204, None)
+
+
 @router.patch("/groups/{uuid:pk}", response=GroupOut)
 def rename_group(request, pk, body: GroupChange):
     g = _group(request, pk)
+    people.need_admin(g, request.user, "rename the group")
     Group.objects.filter(pk=g.pk).update(name=body.name.strip())
     ledger.record(g, ledger.member_of(g, request.user).name, f"renamed the group to {body.name.strip()}")
     return group_out(_group(request, pk), request.user)
@@ -327,6 +391,7 @@ def rename_group(request, pk, body: GroupChange):
 def replace_link(request, pk):
     """The old link stops working. Everybody who is in stays in."""
     g = _group(request, pk)
+    people.need_admin(g, request.user, "replace the link")
     Group.objects.filter(pk=g.pk).update(link=new_link())
     ledger.record(g, ledger.member_of(g, request.user).name, "replaced the group's link")
     return group_out(_group(request, pk), request.user)
@@ -344,29 +409,106 @@ def add_member(request, pk, body: NameIn):
     return group_out(_group(request, pk), request.user)
 
 
+def _member(request, pk: int) -> Member:
+    return get_object_or_404(
+        Member.objects.select_related("group", "profile"),
+        pk=pk,
+        left_at=None,
+        group__in=Group.objects.of(request.user),
+    )
+
+
+class MemberChange(Schema):
+    name: str | None = Field(None, min_length=1, max_length=40)
+    weight: float | None = Field(None, ge=0, le=99)
+    role: Literal["admin", "member"] | None = None
+    upi: str | None = Field(None, max_length=300)
+
+
 @router.patch("/members/{int:pk}", response=GroupOut)
-def rename_member(request, pk: int, body: NameIn):
-    m = get_object_or_404(Member, pk=pk, group__in=Group.objects.of(request.user))
-    name, old = " ".join(body.name.split()), m.name
-    if m.group.members.filter(name__iexact=name, left_at=None).exclude(pk=pk).exists():
-        raise ledger.Wrong(f"There's already a {name} in this group.")
-    m.name = name
-    m.save()
-    ledger.record(m.group, ledger.member_of(m.group, request.user).name, f"renamed {old} to {name}")
+def change_member(request, pk: int, body: MemberChange):
+    m = _member(request, pk)
+    who = ledger.member_of(m.group, request.user).name
+    with transaction.atomic():
+        if body.role:
+            people.set_role(m, request.user, body.role)
+        if body.upi is not None:
+            people.set_upi(m, request.user, body.upi)
+        if body.weight is not None and body.weight != float(m.weight):
+            Member.objects.filter(pk=pk).update(weight=round(body.weight, 2))
+            ledger.record(m.group, who, f"set {m.name} to count as {body.weight:g}")
+        if body.name is not None and (name := " ".join(body.name.split())) != m.name:
+            if m.user_id and m.user_id != request.user.pk:
+                people.need_admin(m.group, request.user, "rename somebody who has joined")
+            if m.group.members.filter(name__iexact=name, left_at=None).exclude(pk=pk).exists():
+                raise ledger.Wrong(f"There's already a {name} in this group.")
+            Member.objects.filter(pk=pk).update(name=name)
+            if not m.profile.user_id and m.profile.name == m.name:
+                Profile.objects.filter(pk=m.profile_id).update(name=name)
+            ledger.record(m.group, who, f"renamed {m.name} to {name}")
     return group_out(_group(request, m.group_id), request.user)
+
+
+class PersonOut(Schema):
+    """One person, as far as whoever asks shares groups with them."""
+
+    groups: list[str]  # other groups they are both in
+    shared: bool  # is one profile used in several groups, by name only?
+
+
+@router.get("/members/{int:pk}", response=PersonOut)
+def person(request, pk: int):
+    m = _member(request, pk)
+    others = m.profile.members.filter(left_at=None, group__in=Group.objects.of(request.user)).exclude(pk=pk)
+    names = [o.group.name for o in others.select_related("group").order_by("group__name")]
+    return {"groups": names, "shared": bool(names) and not m.user_id}
 
 
 @router.delete("/members/{int:pk}", response={204: None})
 def remove_member(request, pk: int):
-    """Leave, or take somebody out. Only when they are quits: nobody disappears with a debt."""
-    m = get_object_or_404(Member, pk=pk, left_at=None, group__in=Group.objects.of(request.user))
-    if m.group.balances()[m.pk]:
-        raise ledger.Wrong(f"{m.name} isn't quits yet. Settle up first.")
-    who = ledger.member_of(m.group, request.user).name
-    m.left_at, m.user = timezone.now(), None
-    m.save()
-    ledger.record(m.group, who, "left" if who == m.name else f"took {m.name} out")
+    people.leave(_member(request, pk), request.user)
     return Status(204, None)
+
+
+class MergeIn(Schema):
+    gone: int
+
+
+@router.post("/members/{int:pk}/merge", response=GroupOut)
+def merge(request, pk: int, body: MergeIn):
+    """The same person twice in this group: everything of `gone` becomes this one's."""
+    keep = _member(request, pk)
+    people.merge(keep, _member(request, body.gone), request.user)
+    return group_out(_group(request, keep.group_id), request.user)
+
+
+@router.post("/members/{int:pk}/split", response={204: None})
+def split_off(request, pk: int):
+    """Not the same person as in the other groups after all."""
+    people.split_off(_member(request, pk), request.user)
+    return Status(204, None)
+
+
+class SameOut(Schema):
+    name: str
+    members: list[int]
+    groups: list[str]
+    opens: list[str]  # groups that joining them up also lets this person into
+
+
+class SameIn(Schema):
+    members: list[int] = Field(min_length=2, max_length=50)
+
+
+@router.get("/people/same", response=list[SameOut])
+def same_people(request):
+    return people.same(request.user)
+
+
+@router.post("/people/same", response=list[SameOut])
+def join_up(request, body: SameIn):
+    people.join_up(request.user, body.members)
+    return people.same(request.user)
 
 
 @router.get("/groups/{uuid:pk}/changes", response=list[ChangeOut])
@@ -414,14 +556,16 @@ class Shared(Schema):
     bill: BillIn | None = None
     weights: dict[int, float] | None = None  # equal weights split evenly
 
-    def split(self, amount: int, payer: int) -> dict[int, int] | None:
+    def split(self, amount: int, payer: int, group: Group) -> dict[int, int] | None:
         if self.shares is not None:
             return self.shares
         if self.bill is not None:
             if any(not i.who or i.amount <= 0 for i in self.bill.items):
                 raise ledger.Wrong("Every dish needs an amount and somebody who had it.")
             lines = self.bill.dict()
-            return money.split(amount, weigh(lines["items"], lines["charges"]), first=payer)
+            return money.split(
+                amount, weigh(lines["items"], lines["charges"], scans.counts(group)), first=payer
+            )
         if self.weights is not None:
             return money.split(amount, _weights(self.weights), first=payer)
         return None
@@ -467,7 +611,7 @@ def add_expense(request, pk, body: ExpenseIn):
     g = _group(request, pk)
     if not body.amount:
         raise ledger.Wrong("How much was it?")
-    shares = body.split(body.amount, body.payer)
+    shares = body.split(body.amount, body.payer, g)
     if not shares:
         raise ledger.Wrong("Somebody has to be in it.")
     photo = _scan(request, body.scan) if body.scan else None
@@ -501,14 +645,16 @@ def change_expense(request, pk, body: ExpenseChange):
     changed = {"title": body.title, "at": min(body.at, timezone.now()) if body.at else None}
     if body.amount is not None or body.payer is not None:
         changed |= {"amount": amount, "paid": {payer: amount}}
-    shares = body.split(amount, payer)
+    shares = body.split(amount, payer, e.group)
     if shares is not None:
         # Split by hand, the dishes no longer explain the shares, unless they were sent along.
         changed |= {"shares": shares, "bill": body.bill.dict() if body.bill else None}
     elif body.amount is not None:
         # Only the total changes: everybody keeps their part of it, by dish if there are dishes.
         weights = (
-            weigh(e.bill["items"], e.bill["charges"]) if e.bill else {m: abs(p.share) for m, p in old.items()}
+            weigh(e.bill["items"], e.bill["charges"], scans.counts(e.group))
+            if e.bill
+            else {m: abs(p.share) for m, p in old.items()}
         )
         changed["shares"] = money.split(amount, weights, first=payer)
     if body.bill and e.bill:
@@ -566,7 +712,7 @@ def _scan(request, pk) -> Scan:
     return get_object_or_404(Scan, pk=pk, user=request.user, group__in=Group.objects.of(request.user))
 
 
-@router.post("/groups/{uuid:pk}/scans", response=ScanOut)
+@router.post("/groups/{uuid:pk}/scans", response=ScanOut, throttle=per_person("60/h"))
 def scan(request, pk, photos: File[list[UploadedFile]], at: Form[datetime | None] = None):
     """Photos of one bill. Answers when it is saved, or with the first question."""
     g = _group(request, pk)

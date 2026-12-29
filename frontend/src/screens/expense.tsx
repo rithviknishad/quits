@@ -11,7 +11,7 @@ import { offer } from "@/lib/undo";
 import { day, giving, lower, money, people, upper } from "@/lib/format";
 import type { Scene } from "@/stage/stage";
 import { Actions, Bar, Hint, Say, Sum, When, Word, Zoom, type Ctx, type Show } from "./frame";
-import { Chips, crowd, MANY, payersOf, sharesOf } from "./group-parts";
+import { Chips, counts, crowd, MANY, payersOf, portion, sharesOf } from "./group-parts";
 
 /** The version each expense was last seen or saved with, shared by the views that change it. */
 const versions = new Map<string, number>();
@@ -89,7 +89,7 @@ export function Split({ g, me, names, all, cash, id, fresh_, go, home, fresh, ch
   const watched = look ?? g.me, theirs = shares[watched] ?? 0, who = people(payers.map((p) => names.get(p)!), all);
   const row = "flex min-h-13 w-full items-center gap-3 py-1.5 text-left";
   const own = e.bill && look !== undefined ? e.bill.items.map((i, n) => ({ i, n })).filter(({ i }) => i.who.includes(look)) : null;
-  const extra = own ? theirs - own.reduce((t, { i }) => t + i.amount / i.who.length, 0) : 0;
+  const extra = own ? theirs - own.reduce((t, { i }) => t + portion(g, i, look!), 0) : 0;
   const people_ = (ids: number[]) => upper(people(g.members.filter((m) => ids.includes(m.id)).map((m) => names.get(m.id)!), all));
 
   return (
@@ -129,7 +129,7 @@ export function Split({ g, me, names, all, cash, id, fresh_, go, home, fresh, ch
               {own ? (
                 <ul aria-label={`What ${names.get(look!)} had`} className="divide-border border-border num divide-y border-y">
                   {!own.length && <li className={row}>Nothing on this one.</li>}
-                  {own.map(({ i, n }) => <li key={n} className={row}><span className="min-w-0 flex-1 truncate font-semibold">{i.name}</span><span className="text-soft-foreground text-sm">{i.who.length > 1 ? `${money(i.amount, g.currency)} ÷ ${i.who.length}` : ""}</span><span className="font-semibold">{cash(Math.round(i.amount / i.who.length / 100) * 100)}</span></li>)}
+                  {own.map(({ i, n }) => <li key={n} className={row}><span className="min-w-0 flex-1 truncate font-semibold">{i.name}</span><span className="text-soft-foreground text-sm">{i.who.length > 1 ? `${money(i.amount, g.currency)} ÷ ${i.who.length}` : ""}</span><span className="font-semibold">{cash(Math.round(portion(g, i, look!) / 100) * 100)}</span></li>)}
                   {Math.abs(extra) >= 100 && <li className={row}><span className="flex-1">{extra > 0 ? "Tax and charges" : "Discount"}</span><span className="font-semibold">{cash(Math.round(extra / 100) * 100)}</span></li>}
                 </ul>
               ) : e.bill ? (
@@ -217,7 +217,7 @@ export function DishView({ g, names, all, cash, id, n, charge, go, fresh, childr
         {ready && !!total && <Hint>The total becomes {cash(total)}.</Hint>}
         <Actions>
           {without && !("problem" in without) && <button type="button" className="big quiet" disabled={change.isPending} onClick={() => save(without)}>Take it off</button>}
-          <button className="big fill flex-1" disabled={!ready || change.isPending}>{!amount ? "How much was it?" : charge ? "Save" : chosen.length ? giving(chosen, all, cash(Math.round(amount / chosen.length / 100) * 100)) : "Tap at least one face"}</button>
+          <button className="big fill flex-1" disabled={!ready || change.isPending}>{!amount ? "How much was it?" : charge ? "Save" : chosen.length ? giving(chosen, all, Object.values(counts(g, who)).every((c) => c === 1) ? cash(Math.round(amount / chosen.length / 100) * 100) : "") : "Tap at least one face"}</button>
         </Actions>
       </form>
     ),

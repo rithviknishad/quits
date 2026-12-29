@@ -1,7 +1,7 @@
 /** An expense without any AI: how much, what for, who paid, who shares it. Every number can be typed. */
 import { useMutation } from "@tanstack/react-query";
 import { ReceiptText, X } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Oops } from "@/components/page";
 import { api, type Expense, type Scan } from "@/lib/api";
@@ -14,20 +14,24 @@ import { offer } from "@/lib/undo";
 import type { Scene } from "@/stage/stage";
 import { offerUndo } from "./expense";
 import { Actions, Bar, Hint, Sum, When, Word, Zoom, type Ctx, type Show } from "./frame";
-import { Chips, circles, crowd, MANY, payersOf, sharesOf } from "./group-parts";
+import { byDefault, Chips, circles, counts, crowd, MANY, payersOf, sharesOf } from "./group-parts";
 
-const equal = (ids: number[]) => Object.fromEntries(ids.map((id) => [id, 1])) as Record<number, number>;
-const even = (v: number[]) => Math.max(...v) - Math.min(...v) <= 100;
 
 export function ByHand({ g, me, names, all, cash, edit, scan, go, home, fresh, children }: Ctx & { edit?: Expense; scan?: Scan; children: Show }) {
   const old = useMemo(() => edit && sharesOf(edit), [edit]);
   const here = useMemo(() => g.members.filter((m) => !m.left || old?.[m.id]), [g, old]);
-  const everyone = useMemo(() => Object.fromEntries(here.filter((m) => !m.left).map((m) => [m.id, 1])) as Record<number, number>, [here]);
+  // Evenly means by heads: a couple that counts as two has two shares.
+  const equal = useCallback((ids: number[]) => counts(g, ids), [g]);
+  const everyone = useMemo(() => here.filter((m) => !m.left).map((m) => m.id), [here]);
   const [sum, setSum] = useState(edit ? plain(edit.amount) : scan?.total ? plain(scan.total) : "");
   const [title, setTitle] = useState(edit?.title ?? scan?.title ?? "");
   const [payer, setPayer] = useState(edit ? payersOf(edit)[0]! : g.me);
   const [at, setAt] = useState(() => (edit ? new Date(edit.at) : new Date()));
-  const [weights, setWeights] = useState<Record<number, number>>(() => (old ? (even(Object.values(old)) ? Object.fromEntries(Object.keys(old).map((id) => [id, 1])) : old) : g.usual.length ? equal(g.usual) : everyone));
+  const [weights, setWeights] = useState<Record<number, number>>(() => {
+    if (!old) return equal(byDefault(g));
+    const ids = Object.keys(old).map(Number), heads = split(edit!.amount, equal(ids), payersOf(edit!)[0]);
+    return ids.every((id) => Math.abs((heads[id] ?? 0) - old[id]!) <= 100) ? equal(ids) : old;
+  });
   // What was typed next to a name. Everybody else shares the rest.
   const [typed, setTyped] = useState<Record<number, string>>({});
   const [open, setOpen] = useState(!!edit && !edit.bill);
@@ -38,7 +42,8 @@ export function ByHand({ g, me, names, all, cash, edit, scan, go, home, fresh, c
   const amount = paise(sum);
   const fixed = useMemo(() => Object.fromEntries(Object.entries(typed).map(([id, t]) => [id, paise(t)])) as Record<number, number>, [typed]);
   const { shares, left } = useMemo(() => fill(amount, weights, fixed, payer), [amount, weights, fixed, payer]);
-  const inside = here.filter((m) => weights[m.id]! > 0), simple = !Object.keys(typed).length && even(inside.map((m) => weights[m.id]!));
+  const inside = here.filter((m) => weights[m.id]! > 0), heads = equal(inside.map((m) => m.id)), rate = inside.length ? weights[inside[0]!.id]! / heads[inside[0]!.id]! : 1;
+  const simple = !Object.keys(typed).length && inside.every((m) => Math.abs(weights[m.id]! / heads[m.id]! - rate) < 1e-9);
   // Without an amount the plate shows who is in, in equal slices.
   const plate = useMemo(() => (amount ? shares : inside.length ? split(100_00 * inside.length, weights, payer) : {}), [amount, shares, weights]); // eslint-disable-line
   const scene = useMemo<Scene>(
@@ -63,7 +68,7 @@ export function ByHand({ g, me, names, all, cash, edit, scan, go, home, fresh, c
   const use = () => {
     if (said.amount) setSum(plain(said.amount));
     if (said.payer !== null) setPayer(said.payer);
-    if (said.out) set(Object.fromEntries(Object.keys(everyone).filter((id) => !said.out!.includes(+id)).map((id) => [id, 1])));
+    if (said.out) set(equal(everyone.filter((id) => !said.out!.includes(id))));
     setTitle(said.title);
   };
 
@@ -75,7 +80,7 @@ export function ByHand({ g, me, names, all, cash, edit, scan, go, home, fresh, c
   const toggle = (id: number) => {
     const w = { ...weights };
     if (w[id]) delete w[id];
-    else w[id] = inside.reduce((t, m) => t + weights[m.id]!, 0) / (inside.length || 1) || 1;
+    else w[id] = inside.length ? rate * equal([id])[id]! : equal([id])[id]!;
     set(w);
   };
   const write = (next: Record<number, string>) => { setTyped(next); setTouched(true); };
@@ -101,7 +106,7 @@ export function ByHand({ g, me, names, all, cash, edit, scan, go, home, fresh, c
       await fresh();
     })().catch((e: Error) => toast.error(e.message)));
   };
-  const about = !inside.length ? "Nobody yet" : simple ? (inside.length === 1 ? `All for ${lower(names.get(inside[0]!.id)!)}` : `Evenly, ${people(inside.map((m) => names.get(m.id)!), all).replace(/^You\b/, "you")}`) : "Not evenly";
+  const about = !inside.length ? "Nobody yet" : simple ? (inside.length === 1 ? `All for ${lower(names.get(inside[0]!.id)!)}` : `Evenly, ${people(inside.map((m) => names.get(m.id)!), all).replace(/^You\b/, "you")}`) + (inside.some((m) => heads[m.id] !== 1) && inside.length > 1 ? `. ${inside.filter((m) => heads[m.id] !== 1).map((m) => `${names.get(m.id)} ${m.id === g.me ? "count" : "counts"} as ${heads[m.id]}`).join(", ")}` : "") : "Not evenly";
 
   return (
     <>
@@ -156,7 +161,7 @@ export function ByHand({ g, me, names, all, cash, edit, scan, go, home, fresh, c
               </>
             )}
             {!!amount && !!left && (
-              <p role="alert" className="flex flex-wrap items-center gap-2 px-1.5 text-(--bad)">{left > 0 ? `${cash(left)} isn't anybody's yet.` : `That's ${cash(-left)} more than the total.`} <span className="text-foreground"><Word onClick={() => { setTyped({}); setWeights(Object.fromEntries(inside.map((m) => [m.id, 1]))); }}>Split evenly</Word></span></p>
+              <p role="alert" className="flex flex-wrap items-center gap-2 px-1.5 text-(--bad)">{left > 0 ? `${cash(left)} isn't anybody's yet.` : `That's ${cash(-left)} more than the total.`} <span className="text-foreground"><Word onClick={() => { setTyped({}); setWeights(equal(inside.map((m) => m.id))); }}>Split evenly</Word></span></p>
             )}
             <Oops error={change.error} />
             <Actions><button className="big fill flex-1" disabled={!amount || !!left || !inside.length || change.isPending}>{amount ? `Save ${cash(amount)}` : "Save"}</button></Actions>

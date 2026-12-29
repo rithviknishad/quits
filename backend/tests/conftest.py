@@ -1,6 +1,7 @@
 import io
 
 import pytest
+from django.core.cache import cache
 from django.test import Client
 from PIL import Image
 
@@ -37,8 +38,9 @@ class Script:
 
 
 @pytest.fixture(autouse=True)
-def _photo_dir(settings, tmp_path):
+def _clean(settings, tmp_path):
     settings.PHOTO_DIR = tmp_path
+    cache.clear()  # what the doors have counted
 
 
 @pytest.fixture

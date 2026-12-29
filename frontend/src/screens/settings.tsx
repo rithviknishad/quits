@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { List, Oops, Page, Section } from "@/components/page";
+import { MyUpi } from "@/components/pay-by";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api, type Me, type Passkey } from "@/lib/api";
@@ -28,14 +29,15 @@ export default function Settings({ me }: { me: Me }) {
     },
   });
   return (
-    <Page title="Settings">
-      <Section title="Your name" hint="For new groups. In a group you can be called something else.">
+    <Page title="Your profile">
+      <Section title="Name" hint="The same in all your groups. In one group you can still be called something else.">
         <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
           <Input aria-label="Your name" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} className="h-12 rounded-2xl" />
           <Button type="submit" size="lg" className="h-12 rounded-2xl" variant="secondary" disabled={!name.trim() || name === me.name || save.isPending}>Save</Button>
         </form>
         <Oops error={save.error} />
       </Section>
+      <Section title="UPI ID" hint="People in your groups can pay you with it. Only you can change it, and your groups can see when it changed."><MyUpi me={me} /></Section>
       <Section title="Passkeys" hint={me.passkeys ? "They sign you in on other phones and computers." : "Without one, you are only signed in on this phone. If you lose it, somebody in the group has to let you in again."}>
         {!!keys.data?.length && (
           <List>

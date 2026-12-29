@@ -3,6 +3,7 @@
 from collections.abc import Hashable, Mapping, Sequence
 from fractions import Fraction
 
+DUST = 1_00  # less than a rupee isn't a debt: it's rounding that nobody will ever pay
 EXACT_UP_TO = 15  # people with a balance; beyond this the search for the fewest payments gets slow
 
 
@@ -28,7 +29,7 @@ def split(amount: int, weights: Mapping[Hashable, Fraction | int], first: Hashab
 
 
 def payments(balances: Mapping[Hashable, int]) -> list[tuple[Hashable, Hashable, int]]:
-    """The fewest payments that settle everything, as (from, to, amount).
+    """The fewest payments that settle everything but dust, as (from, to, amount).
 
     Settling a group of n people takes at most n-1 payments. Cutting it into as many parts as possible that
     each add up to zero saves one payment per part, so the search is for the best cut.
@@ -47,7 +48,12 @@ def payments(balances: Mapping[Hashable, int]) -> list[tuple[Hashable, Hashable,
             left[debtor] += paid
             left[creditor] -= paid
             out.append((debtor, creditor, paid))
-    return sorted(out, key=lambda p: -p[2])
+    return sorted((p for p in out if p[2] >= DUST), key=lambda p: -p[2])
+
+
+def owed(balance: int) -> int:
+    """A balance as people see it: dust counts as quits."""
+    return balance if abs(balance) >= DUST else 0
 
 
 def _zero_parts(people: Sequence[tuple[Hashable, int]]) -> list[list[tuple[Hashable, int]]]:

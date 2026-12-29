@@ -56,7 +56,7 @@ export const stretch = (n: number) => `${Math.max(75, Math.min(112, 112 - (n - 5
 export function label(name: string, r: number): { text: string; size: number } {
   const first = name.split(" ")[0]!;
   const size = Math.min(14.5, (2 * r - 5) / (first.length * 0.46));
-  if (size >= 10.5) return { text: first, size };
+  if (size >= 9.5) return { text: first, size };
   const parts = name.split(" ");
   const short = parts.length > 1 ? parts[0]![0]! + parts.at(-1)![0]! : first.slice(0, 2);
   return { text: short, size: Math.min(14.5, r * 0.75) };
@@ -146,15 +146,15 @@ export class Stage {
     stem.style.stroke = colour;
     const slice = this.el("path", { class: "slice" }, plate);
     slice.style.fill = colour;
-    const cut = this.el("text", { class: "cut" }, plate);
+    const cut = this.el("text", { class: "cut", "aria-hidden": "true" }, plate);
     const g = this.el("g", { class: "face", role: "button", tabindex: 0 }, faces);
     const ring = this.el("circle", { class: "ring" }, g), disc = this.el("circle", { class: "disc" }, g);
     disc.style.fill = colour;
     const name = this.el("text", { y: 1 }, g);
-    const tag = this.el("g", { class: "tag" }, g);
+    const tag = this.el("g", { class: "tag", "aria-hidden": "true" }, g); // the face's label says it
     this.el("rect", { x: -17, y: -8.5, width: 34, height: 17, rx: 8.5 }, tag);
     this.el("text", { y: 0.5 }, tag).textContent = "paid";
-    const bal = this.el("text", { class: "bal" }, faces);
+    const bal = this.el("text", { class: "bal", "aria-hidden": "true" }, faces);
     const seam = this.el("g", { class: "seam", role: "slider", tabindex: 0 }, seams);
     this.el("circle", { r: 20, class: "hit" }, seam);
     this.el("circle", { r: 6, class: "grip" }, seam);
@@ -196,7 +196,9 @@ export class Stage {
       f.g.classList.toggle("on", (s.at === "line" && s.focus === p.id) || !!plate?.choosing || (!!plate && plate.marked === p.id));
       const says = plate
         ? plate.choosing ? `${p.name} paid` : `${p.name}, ${share ? money_(share) : "not in it"}`
-        : bill ? p.name : `${p.name} ${p.balance ? (p.balance > 0 ? "gets back " : "owes ") + money_(Math.abs(p.balance)) : "is quits"}`;
+        : bill ? p.name : p.name === "You"
+          ? p.balance ? `You ${p.balance > 0 ? "get back" : "owe"} ${money_(Math.abs(p.balance))}` : "You are quits"
+          : `${p.name} ${p.balance ? (p.balance > 0 ? "gets back " : "owes ") + money_(Math.abs(p.balance)) : "is quits"}`;
       f.g.setAttribute("aria-label", says);
       if (bill?.lit) f.g.setAttribute("aria-pressed", String(!!lit));
       else if (plate?.handles && !plate.choosing) f.g.setAttribute("aria-pressed", String(!!share));

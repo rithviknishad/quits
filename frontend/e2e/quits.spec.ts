@@ -369,7 +369,7 @@ test("joining by link, and a second phone", async ({ page, browser }) => {
   await shot(page, "9-about");
   await page.getByLabel("Somebody new").fill("Zoya");
   await page.getByRole("button", { name: "Add", exact: true }).click();
-  await expect(page.getByRole("button", { name: /Zoya/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Zoya/ })).toBeVisible();
   await second.goto("/");
   await expect(second.getByLabel("Snap a bill")).toBeAttached(); // straight to the last table
 });
@@ -391,8 +391,8 @@ test("the owner's first minutes", async ({ page, browserName }) => {
   await page.getByRole("link", { name: /All groups/ }).click();
   await expect(page.getByRole("link", { name: /Flat 4B/ })).toBeVisible();
   await fine(page, "the groups");
-  await page.getByRole("link", { name: "Settings" }).click();
-  await fine(page, "settings");
+  await page.getByRole("link", { name: "Your profile" }).click();
+  await fine(page, "my profile");
   if (browserName !== "chromium") return; // Safari's engine has no virtual passkeys
   await fingerprint(page);
   await page.getByRole("button", { name: "Add a passkey" }).click();

@@ -1,7 +1,7 @@
 import { Copy, Share2 } from "lucide-react";
-import { toast } from "sonner";
 import { Row } from "@/components/page";
 import type { Expense, Group } from "@/lib/api";
+import { copy } from "@/lib/copy";
 import { lower, money, people, upper } from "@/lib/format";
 import type { Person } from "@/stage/stage";
 
@@ -39,6 +39,19 @@ export function circles(g: Group, here: number[]): number[][] {
   return [...count].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k]) => k.split(",").map(Number));
 }
 
+/** How many people everybody counts as, for these. Somebody who counts as none still counts as one once picked. */
+export const counts = (g: Group, ids: number[]): Record<number, number> => Object.fromEntries(ids.map((id) => [id, g.members.find((m) => m.id === id)?.weight || 1]));
+/** Who is in it when nobody says anything. */
+export const byDefault = (g: Group): number[] => {
+  const here = g.members.filter((m) => !m.left), some = here.filter((m) => m.weight > 0);
+  return (g.usual.length ? g.usual : (some.length ? some : here).map((m) => m.id));
+};
+/** One person's part of a dish. */
+export const portion = (g: Group, i: { amount: number; who: number[] }, id: number) => {
+  const c = counts(g, i.who);
+  return (i.amount * c[id]!) / Object.values(c).reduce((a, b) => a + b, 0);
+};
+
 export const payersOf = (e: Expense) => e.parts.filter((p) => p.paid).map((p) => p.member);
 export const sharesOf = (e: Expense) => Object.fromEntries(e.parts.filter((p) => p.share).map((p) => [p.member, p.share])) as Record<number, number>;
 
@@ -53,15 +66,6 @@ export function ExpenseRow({ e, g, names, onClick }: { e: Expense; g: Group; nam
   return (
     <Row onClick={onClick} dot={seat} title={e.title} detail={`${upper(who)} ${e.amount < 0 ? "received" : "paid"}${e.bill ? ", split by dish" : ""}`} value={money(e.amount, g.currency)} note={mine ? `your share ${money(mine, g.currency)}` : "you're not in it"} />
   );
-}
-
-async function copy(text: string, what: string) {
-  try {
-    await navigator.clipboard.writeText(text);
-    toast.success(what);
-  } catch {
-    toast.error("Copying isn't allowed here. Select the text instead.");
-  }
 }
 
 export function Invite({ g }: { g: Group }) {

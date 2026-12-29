@@ -3,6 +3,7 @@
 import logging
 from dataclasses import asdict
 from datetime import timedelta
+from fractions import Fraction
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
@@ -105,6 +106,10 @@ def check_budget(user: User) -> None:
 # ---- deciding ----------------------------------------------------------------------------------------------
 
 
+def counts(group: Group) -> dict[int, Fraction]:
+    return {m.pk: Fraction(m.weight) for m in group.members.all() if m.weight != 1}
+
+
 def known(scan: Scan) -> Known:
     group = scan.group
     members = {m.pk: m.name for m in group.members.filter(left_at=None)}
@@ -120,6 +125,7 @@ def known(scan: Scan) -> Known:
         members=members,
         me=me,
         usual=ledger.usual(group, me),
+        counts=counts(group),
         habits={h.what: (h.who, h.times) for h in group.habits.all()},
         recent=[] if scan.text else recent,  # the same words twice are two cabs, not one photo sent twice
         at=scan.at,
@@ -173,7 +179,7 @@ def settle(scan: Scan) -> Scan:
 
 
 def _save(scan: Scan, d: Draft) -> None:
-    shares = money.split(d.amount, weigh(d.items, d.charges), first=d.payer)
+    shares = money.split(d.amount, weigh(d.items, d.charges, counts(scan.group)), first=d.payer)
     has_lines = bool(readings(scan)[2].items)
     scan.expense = ledger.add(
         scan.group,
@@ -335,7 +341,9 @@ def tell(expense: Expense, user: User, text: str) -> tuple[Expense, str]:
     payer = new_payer or payer
     changed = {}
     if rows:
-        changed["shares"] = money.split(expense.amount, weigh(items, charges), first=payer)
+        changed["shares"] = money.split(
+            expense.amount, weigh(items, charges, counts(expense.group)), first=payer
+        )
         changed["bill"] = {"items": [asdict(i) for i in items], "charges": charges} if expense.bill else None
     if new_payer:
         changed["paid"] = {payer: expense.amount}

@@ -5,6 +5,7 @@ import { parse } from "./parse";
 import { digits, paise, plain } from "./amount";
 import { dropDish, putCharge, putDish, type Bill, type Dish } from "./dishes";
 import { fill, split } from "./share";
+import { qr, upiLink } from "./upi";
 
 const folk = [[1, "Rithvik"], [2, "Asha"], [3, "Dev"], [4, "Meera K"], [5, "Kiran"]].map(([id, name]) => ({ id: id as number, name: name as string }));
 const said = (t: string) => {
@@ -108,5 +109,17 @@ describe("dishes by hand", () => {
       expect("amount" in r && r.amount).toBe("bill" in r && total(r.bill));
     }
     expect(dropDish({ amount: 40_00, bill: { items: [dish("Tea", 40_00)], charges: [] }, sharers: [1] }, 0)).toHaveProperty("problem");
+  });
+});
+
+describe("paying by UPI", () => {
+  it("says who, how much and what for, without anything an app could trip over", () => {
+    expect(upiLink("abhi@okaxis", "Abhimanyu K 😀", 1234_50, "Quits Goa & Gokarna 🏖")).toBe("upi://pay?pa=abhi@okaxis&pn=Abhimanyu%20K&am=1234.50&cu=INR&tn=Quits%20Goa%20Gokarna");
+    expect(upiLink("a@b", "अभि", 100_00, "x")).toContain("pn=Friend&am=100.00");
+  });
+  it("draws a code", () => {
+    const { path, size } = qr(upiLink("abhi@okaxis", "Abhimanyu", 100_00, "Quits Goa"));
+    expect(size).toBeGreaterThan(24);
+    expect(path.startsWith("M0 0h1v1h-1z")).toBe(true);
   });
 });

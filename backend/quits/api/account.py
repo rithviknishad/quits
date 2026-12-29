@@ -23,9 +23,10 @@ from webauthn.helpers.structs import (
     UserVerificationRequirement,
 )
 
-from .. import ledger
-from ..models import Group, Knock, Passkey, SignInLink, User
+from .. import ledger, people
+from ..models import Group, Knock, Member, Passkey, SignInLink, User
 from .auth import session
+from .limits import per_address
 
 router = Router(tags=["account"])
 BACKEND = "django.contrib.auth.backends.ModelBackend"
@@ -35,6 +36,7 @@ GONE = "This link doesn't work any more. Ask for a new one."
 class Me(Schema):
     signed_in: bool
     name: str = ""
+    upi: str = ""
     passkeys: int = 0
     reads: bool = False  # can bills be read here?
 
@@ -50,7 +52,8 @@ def _me(request) -> dict:
         return {"signed_in": False}
     return {
         "signed_in": True,
-        "name": request.user.name,
+        "name": request.user.profile.name,
+        "upi": request.user.profile.upi,
         "passkeys": request.user.passkeys.count(),
         "reads": settings.READER != "none",
     }
@@ -62,7 +65,10 @@ def me(request):
 
 
 class MeIn(Schema):
+    """Your profile. It's the same in every group you're in."""
+
     name: str | None = Field(None, min_length=1, max_length=40)
+    upi: str | None = Field(None, max_length=300)
     timezone: str | None = None
 
 
@@ -70,9 +76,11 @@ class MeIn(Schema):
 def change_me(request, body: MeIn):
     if body.timezone and body.timezone not in available_timezones():
         raise HttpError(422, "I don't know that time zone.")
-    for key, value in body.dict(exclude_none=True).items():
-        setattr(request.user, key, value)
-    request.user.save()
+    name = " ".join(body.name.split()) if body.name else None
+    people.change_profile(request.user, name or None, body.upi)
+    if body.timezone:
+        request.user.timezone = body.timezone
+        request.user.save()
     return _me(request)
 
 
@@ -107,10 +115,12 @@ def _group(link: str) -> Group:
     group = Group.objects.filter(link=link).first()
     if not group:
         raise HttpError(404, GONE)
+    if group.deleted_at:
+        raise HttpError(404, "This group was deleted.")
     return group
 
 
-@router.get("/join/{link}", response=Door, auth=None)
+@router.get("/join/{link}", response=Door, auth=None, throttle=per_address("120/m"))
 def look_in(request, link: str):
     group = _group(link)
     seats = group.members.filter(left_at=None)
@@ -125,7 +135,7 @@ def look_in(request, link: str):
     }
 
 
-@router.post("/join/{link}", response=Joined, auth=None)
+@router.post("/join/{link}", response=Joined, auth=None, throttle=per_address("30/m"))
 def join(request, link: str, body: JoinIn):
     """Tap your name, or add it. That is the whole sign-up."""
     group = _group(link)
@@ -137,15 +147,14 @@ def join(request, link: str, body: JoinIn):
             member = get_object_or_404(group.members.select_for_update(), pk=body.member, left_at=None)
             if member.user_id:
                 raise HttpError(409, f"{member.name} has already joined, on another phone.")
-            member.user = user or User.objects.create_user(member.name)
-            member.save()
+            people.claim(member, user or User.objects.create_user(member.name))
         else:
             # The user is made only once the name is known to work.
             member = ledger.seat(group, body.name, user)
             if not user:
-                member.user = User.objects.create_user(member.name)
-                member.save()
+                people.claim(member, User.objects.create_user(member.name))
         ledger.record(group, member.name, "joined")
+        people.keep_an_admin(group)
     if not user:
         login(request, member.user, backend=BACKEND)
     return {"group": str(group.pk)}
@@ -163,7 +172,7 @@ class KnockOut(Schema):
     group: str = ""
 
 
-@router.post("/join/{link}/knock", response=KnockOut, auth=None)
+@router.post("/join/{link}/knock", response=KnockOut, auth=None, throttle=per_address("10/m"))
 def knock(request, link: str, body: KnockIn):
     """ "I'm Dev, on a new phone." Dev, or somebody else in the group, has to say yes."""
     group = _group(link)
@@ -198,25 +207,38 @@ class AnswerKnock(Schema):
 
 @router.post("/knocks/{uuid:pk}/answer", response={204: None}, auth=session)
 def answer_knock(request, pk, body: AnswerKnock):
-    found = get_object_or_404(Knock.waiting().select_related("member__group"), pk=pk)
+    found = get_object_or_404(
+        Knock.waiting().select_related("member__group", "member__profile", "wants"), pk=pk
+    )
     group, member = found.member.group, found.member
     get_object_or_404(Group.objects.of(request.user), pk=group.pk)
     with transaction.atomic():
         found.closed_at = timezone.now()
-        if body.ok and member.user_id == request.user.pk:
-            found.user = request.user  # the same person on a second phone: everything comes along
-        elif body.ok:
-            # Somebody else can only vouch for this group. The new phone gets the name here, and none of the
-            # other groups the old one is in.
-            found.user = member.user = User.objects.create_user(member.name)
-            member.save()
+        me = ledger.member_of(group, request.user)
+        if found.wants_id:
+            # Somebody who joined another group, and is only a name in this one.
+            if body.ok and not member.user_id:
+                people.claim(member, found.wants)
+            what = f"{'let' if body.ok else 'kept'} {member.name} {'in' if body.ok else 'out'}"
+        else:
+            if body.ok and member.user_id == request.user.pk:
+                found.user = request.user  # the same person on a second phone: everything comes along
+            elif body.ok:
+                # Somebody else can only vouch for this group. The new phone gets the name here, and none of the
+                # other groups the old one is in. Being an admin is only handed on by an admin.
+                old = member.profile
+                found.user = member.user = User.objects.create_user(member.name)
+                member.profile = member.user.profile
+                member.profile.upi = old.upi
+                member.profile.save()
+                if me.role != Member.ADMIN:
+                    member.role = Member.MEMBER
+                member.save()
+            what = f"{'let' if body.ok else 'turned away'} a new phone {'in as' if body.ok else 'for'} {member.name}"
         found.save()
-        name = ledger.member_of(group, request.user).name if body.ok or member.user_id else member.name
-        ledger.record(
-            group,
-            name,
-            f"{'let' if body.ok else 'turned away'} a new phone {'in as' if body.ok else 'for'} {member.name}",
-        )
+        ledger.record(group, me.name, what)
+        # Not the phone that was just let in, or vouching for it would make it an admin after all.
+        people.keep_an_admin(group, heir=me)
     return Status(204, None)
 
 
@@ -224,7 +246,7 @@ class LinkIn(Schema):
     token: str
 
 
-@router.post("/in", response=Me, auth=None)
+@router.post("/in", response=Me, auth=None, throttle=per_address("10/m"))
 def use_link(request, body: LinkIn):
     """A one-time link made on the server."""
     with transaction.atomic():
@@ -290,7 +312,7 @@ def finish_passkey(request, body: Credential):
     return _me(request)
 
 
-@router.post("/login/begin", auth=None)
+@router.post("/login/begin", auth=None, throttle=per_address("20/m"))
 def begin_login(request):
     options = webauthn.generate_authentication_options(
         rp_id=settings.HOST, user_verification=UserVerificationRequirement.REQUIRED
@@ -299,7 +321,7 @@ def begin_login(request):
     return json.loads(options_to_json(options))
 
 
-@router.post("/login/finish", response=Me, auth=None)
+@router.post("/login/finish", response=Me, auth=None, throttle=per_address("20/m"))
 def finish_login(request, body: Credential):
     challenge = request.session.pop("login", None)
     passkey = (

@@ -30,4 +30,4 @@ export const lower = (name: string) => (name === "You" ? "you" : name);
 export const upper = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** On a button that gives something to people: "Only Dev", "You and Dev, ₹300 each". */
-export const giving = (who: string[], all: string[], each: string) => (who.length === 1 ? `Only ${lower(who[0]!)}` : `${upper(people(who, all))}, ${each} each`);
+export const giving = (who: string[], all: string[], each: string) => (who.length === 1 ? `Only ${lower(who[0]!)}` : upper(people(who, all)) + (each && `, ${each} each`));

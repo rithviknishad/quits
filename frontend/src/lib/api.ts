@@ -12,6 +12,9 @@ export type Expense = S["ExpenseOut"];
 export type Scan = S["ScanOut"];
 export type Question = S["QuestionOut"];
 export type Change = S["ChangeOut"];
+export type Person = S["PersonOut"];
+export type Same = S["SameOut"];
+export type Deleted = S["DeletedRow"];
 
 /** What went wrong, in words meant for the person. Status 0 means there was no connection. */
 export class ApiError extends Error {

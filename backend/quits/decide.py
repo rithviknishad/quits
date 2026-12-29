@@ -33,6 +33,8 @@ class Known:
     enough: int = 2
     # Who normally shares things here, when that isn't everybody. Then it's worth asking who was there.
     usual: Sequence[int] | None = None
+    # How many people somebody counts as, where that isn't one.
+    counts: dict[int, Fraction] = field(default_factory=dict)
     can_tell: bool = True  # is there a model to understand a sentence?
 
 
@@ -170,10 +172,11 @@ def decide(bill: Bill, answers: dict, known: Known) -> Draft:
         d.payer = named or known.me
 
     # 4. Who was there. Only in groups that don't do everything together, and not when it was said.
-    everyone = list(known.members)
+    everyone = [m for m in known.members if known.counts.get(m, 1)]  # a 0 is only in it when picked
+    everyone = everyone or list(known.members)
     said_so = bill.who or (bill.items and all(i.who for i in bill.items))
     if "there" in answers:
-        everyone = [m for m in everyone if m in answers["there"]] or everyone
+        everyone = [m for m in known.members if m in answers["there"]] or everyone
     elif known.usual is not None and not said_so:
         d.question = Question(
             "there",
@@ -185,6 +188,8 @@ def decide(bill: Bill, answers: dict, known: Known) -> Draft:
             pick=[m for m in everyone if m in known.usual],
         )
         return d
+
+    heads = sum(known.counts.get(m, 1) or 1 for m in everyone)
 
     # 5. Who had what.
     waiting: list[tuple[Line, str, bool]] = []
@@ -203,7 +208,7 @@ def decide(bill: Bill, answers: dict, known: Known) -> Draft:
             line.who, line.how = [m for m in known.members if m in names], "named"
         elif item.for_ == "all":
             line.who, line.how = everyone, "shared"
-        elif line.qty >= len(everyone):
+        elif line.qty >= heads:
             line.who, line.how = everyone, "enough"
         elif line.amount <= SMALL:
             line.who, line.how = everyone, "small"
@@ -229,7 +234,7 @@ def decide(bill: Bill, answers: dict, known: Known) -> Draft:
 
 
 def _who(waiting: list[tuple[Line, str, bool]], answers: dict, known: Known, there: list[int]) -> Question:
-    people = len(there)
+    people = sum(known.counts.get(m, 1) or 1 for m in there)
     if len(waiting) > MANY and known.can_tell and not answers.get("told"):
         names = [line.name.lower() for line, _, _ in waiting]
         listed = ", ".join(names[:5]) + (" and more" if len(names) > 5 else "")
@@ -244,7 +249,7 @@ def _who(waiting: list[tuple[Line, str, bool]], answers: dict, known: Known, the
             pick=there, name=line.name, amount=line.amount, left=len(waiting),
         )  # fmt: skip
     most = line.qty * 2 > people
-    detail = f"{line.qty} on the bill, {people} of you. "
+    detail = f"{line.qty} on the bill, {float(people):g} of you. "
     detail += "Lit up as last time." if last else "Tap whoever skipped it." if most else "Tap their faces."
     return Question(
         f"who-{key}",
@@ -272,8 +277,14 @@ def _find(name: str, known: Known) -> int | None:
     return first[0] if len(first) == 1 else None
 
 
-def weigh(items: Sequence[Line | dict], charges: Sequence[dict]) -> dict[int, Fraction]:
-    """What each person had, with tax. Tax on some lines only, like VAT on liquor, follows just those lines."""
+def weigh(
+    items: Sequence[Line | dict], charges: Sequence[dict], counts: dict[int, Fraction] | None = None
+) -> dict[int, Fraction]:
+    """What each person had, with tax. Tax on some lines only, like VAT on liquor, follows just those lines.
+
+    A couple that counts as two has two portions of whatever they share in.
+    """
+    counts = counts or {}
     lines = [i if isinstance(i, Line) else Line(**i) for i in items]
     total = sum(i.amount for i in lines) or 1
     plain = Fraction(0)
@@ -290,6 +301,7 @@ def weigh(items: Sequence[Line | dict], charges: Sequence[dict]) -> dict[int, Fr
     out: dict[int, Fraction] = {}
     for n, i in enumerate(lines):
         worth = i.amount * (1 + plain / total) + extra[n]
-        for m in i.who:
-            out[m] = out.get(m, Fraction(0)) + worth / len(i.who)
+        portions = {m: Fraction(counts.get(m, 1)) or Fraction(1) for m in i.who}
+        for m, n_ in portions.items():
+            out[m] = out.get(m, Fraction(0)) + worth * n_ / sum(portions.values())
     return {m: w for m, w in out.items() if w > 0}

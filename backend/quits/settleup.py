@@ -7,11 +7,12 @@ group is taken over only if every balance comes out as Settle Up shows it; other
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
 from fractions import Fraction
 
 from django.db import transaction
 
-from . import ledger, money
+from . import ledger, money, people
 from .decide import paise
 from .models import Expense, Group, Member, User
 
@@ -29,6 +30,7 @@ class Outcome:
     changed: int = 0
     same: int = 0
     problem: str = ""
+    note: str = ""
 
 
 def bring(doc: dict, owner: User) -> list[Outcome]:
@@ -49,14 +51,22 @@ def _group(raw: dict, owner: User, result: Outcome) -> None:
         external_id=raw["id"],
         defaults={"name": result.name[:60], "currency": raw.get("currency") or "INR", "created_by": owner},
     )
+    if group.deleted_at:
+        result.note = "deleted here, so it's left alone"
+        return
     seats = {m.external_id: m for m in group.members.all() if m.external_id}
+    seats |= {alias: m for m in group.members.all() for alias in m.aliases}
     for m in raw["members"]:
         if m["id"] not in seats:
             seats[m["id"]] = _seat(group, m)
+        # How many people they count as. Changed here since, it stays that way.
+        weight = _weight(m)
+        if weight != 1 and seats[m["id"]].weight == 1:
+            Member.objects.filter(pk=seats[m["id"]].pk).update(weight=weight)
     mine = seats.get(raw.get("me") or "")
     if mine and not mine.user_id and not group.members.filter(user=owner).exists():
-        mine.user = owner
-        mine.save()
+        people.claim(mine, owner)
+        Member.objects.filter(pk=mine.pk).update(role=Member.ADMIN)
     if not group.members.filter(user=owner, left_at=None).exists():
         raise Different("I can't tell which member is you.")
 
@@ -106,6 +116,14 @@ def _group(raw: dict, owner: User, result: Outcome) -> None:
             ledger.member_of(group, owner).name,
             f"brought over {result.new + result.changed} from Settle Up",
         )
+
+
+def _weight(m: dict) -> Decimal:
+    try:
+        weight = Decimal(str(m.get("weight", "1"))).quantize(Decimal("0.01"))
+    except InvalidOperation:
+        return Decimal(1)
+    return weight if 0 <= weight <= 99 else Decimal(1)
 
 
 def _seat(group: Group, m: dict) -> Member:

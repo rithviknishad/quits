@@ -8,7 +8,10 @@ Read `README.md` first. Rules that aren't obvious from the code:
 - **Whatever changes can be undone,** with one message at a time: `offer()` in `lib/undo.ts`.
 - **Money is whole paise in integers.** No floats, no stored balances. Shares and payments always add up to the amount.
 - **Everything that changes money goes through `ledger.py`,** which also writes the history.
-- **Access goes through `Group.objects.of(user)`.** A new endpoint needs a line in `test_a_stranger_sees_nothing`. Not visible means 404, not 403.
+- **A profile says who somebody is, `Member.user` says what they may see.** Never give access because of a profile, or a name.
+- **Whoever can change a UPI ID can redirect money.** Only the person themselves, and it shows in the history of all their groups.
+- **Less than a rupee is quits** (`money.owed`), everywhere somebody sees a balance. The books keep the paise.
+- **Access goes through `Group.objects.of(user)`,** which leaves deleted groups out. A new endpoint needs a line in `test_a_stranger_sees_nothing`. Not visible means 404, not 403.
 - **Never hold a transaction open while a model reads.** SQLite has one writer.
 - **Only people have colour.** Everything else in the interface is ink. The table (`src/stage`) is one object that outlives the views, so faces move and are never redrawn.
 - **`lib/share.ts` mirrors `money.split`.** Change both, with both tests.

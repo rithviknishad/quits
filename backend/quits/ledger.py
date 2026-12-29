@@ -7,7 +7,7 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from . import money
-from .models import Change, Expense, Group, Member, Part, User
+from .models import Change, Expense, Group, Member, Part, Profile, User
 
 MANY_PEOPLE = 8  # beyond this, a group rarely does everything together
 MOST = 100_000_000_00  # ten crore: anything above is a slip of the finger
@@ -82,6 +82,7 @@ def add(
                 key=key or None,
             )
             write_parts(expense, paid, shares)
+            group.members.exclude(archived_at=None).update(archived_at=None)  # it isn't over after all
             me = member_of(group, user)
             what = f"added {expense.title}, {money.show(amount, group.currency)}"
             if kind == Expense.PAYMENT:
@@ -181,15 +182,22 @@ def pay(group: Group, user: User, payer: int, to: int, amount: int, key: str | N
 
 
 def seat(group: Group, name: str, user: User | None = None, **extra) -> Member:
-    """Somebody new at the table."""
+    """Somebody new at the table. The first one with a phone runs the group."""
     name = " ".join(name.split())[:40]
     if not name:
         raise Wrong("What's their name?")
     if group.members.filter(name__iexact=name, left_at=None).exists():
         raise Wrong(f"There's already a {name} in this group.")
     last = group.members.order_by("-position").values_list("position", flat=True).first()
+    first = user and not group.members.filter(role=Member.ADMIN, left_at=None).exists()
     return Member.objects.create(
-        group=group, name=name, user=user, position=0 if last is None else last + 1, **extra
+        group=group,
+        name=name,
+        user=user,
+        profile=user.profile if user else Profile.objects.create(name=name),
+        role=Member.ADMIN if first else Member.MEMBER,
+        position=0 if last is None else last + 1,
+        **extra,
     )
 
 

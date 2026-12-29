@@ -254,6 +254,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/groups/deleted": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Deleted Groups */
+        get: operations["quits_api_groups_deleted_groups"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/groups/{pk}": {
         parameters: {
             query?: never;
@@ -265,7 +282,11 @@ export interface paths {
         get: operations["quits_api_groups_group"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete Group
+         * @description Gone for everybody at once, and back again for KEEP_DELETED days if it was a mistake.
+         */
+        delete: operations["quits_api_groups_delete_group"];
         options?: never;
         head?: never;
         /** Rename Group */
@@ -286,6 +307,43 @@ export interface paths {
         get: operations["quits_api_groups_version"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/groups/{pk}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore Group */
+        post: operations["quits_api_groups_restore_group"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/groups/{pk}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Archive
+         * @description Out of the way, only in this person's list. A new expense brings it back.
+         */
+        post: operations["quits_api_groups_archive"];
         delete?: never;
         options?: never;
         head?: never;
@@ -336,18 +394,74 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Person */
+        get: operations["quits_api_groups_person"];
         put?: never;
         post?: never;
-        /**
-         * Remove Member
-         * @description Leave, or take somebody out. Only when they are quits: nobody disappears with a debt.
-         */
+        /** Remove Member */
         delete: operations["quits_api_groups_remove_member"];
         options?: never;
         head?: never;
-        /** Rename Member */
-        patch: operations["quits_api_groups_rename_member"];
+        /** Change Member */
+        patch: operations["quits_api_groups_change_member"];
+        trace?: never;
+    };
+    "/api/v1/members/{pk}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Merge
+         * @description The same person twice in this group: everything of `gone` becomes this one's.
+         */
+        post: operations["quits_api_groups_merge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/members/{pk}/split": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Split Off
+         * @description Not the same person as in the other groups after all.
+         */
+        post: operations["quits_api_groups_split_off"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/people/same": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Same People */
+        get: operations["quits_api_groups_same_people"];
+        put?: never;
+        /** Join Up */
+        post: operations["quits_api_groups_join_up"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/groups/{pk}/changes": {
@@ -595,6 +709,11 @@ export interface components {
              */
             name: string;
             /**
+             * Upi
+             * @default
+             */
+            upi: string;
+            /**
              * Passkeys
              * @default 0
              */
@@ -605,10 +724,15 @@ export interface components {
              */
             reads: boolean;
         };
-        /** MeIn */
+        /**
+         * MeIn
+         * @description Your profile. It's the same in every group you're in.
+         */
         MeIn: {
             /** Name */
             name?: string | null;
+            /** Upi */
+            upi?: string | null;
             /** Timezone */
             timezone?: string | null;
         };
@@ -729,6 +853,8 @@ export interface components {
             seats: number[];
             /** Last At */
             last_at: string | null;
+            /** Archived */
+            archived: boolean;
         };
         /** BillOut */
         BillOut: {
@@ -823,6 +949,8 @@ export interface components {
             member: number;
             /** Device */
             device: string;
+            /** Elsewhere */
+            elsewhere: boolean;
         };
         /** LineOut */
         LineOut: {
@@ -847,6 +975,12 @@ export interface components {
             position: number;
             /** Joined */
             joined: boolean;
+            /** Role */
+            role: string;
+            /** Weight */
+            weight: number;
+            /** Upi */
+            upi: string;
             /** Balance */
             balance: number;
             /** Left */
@@ -931,6 +1065,24 @@ export interface components {
             /** People */
             people?: string[];
         };
+        /** DeletedRow */
+        DeletedRow: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** By */
+            by: string;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Days */
+            days: number;
+            /** Mine */
+            mine: boolean;
+        };
         /** GroupChange */
         GroupChange: {
             /** Name */
@@ -941,10 +1093,57 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** Archive */
+        Archive: {
+            /** On */
+            on: boolean;
+        };
         /** NameIn */
         NameIn: {
             /** Name */
             name: string;
+        };
+        /** MemberChange */
+        MemberChange: {
+            /** Name */
+            name?: string | null;
+            /** Weight */
+            weight?: number | null;
+            /** Role */
+            role?: ("admin" | "member") | null;
+            /** Upi */
+            upi?: string | null;
+        };
+        /**
+         * PersonOut
+         * @description One person, as far as whoever asks shares groups with them.
+         */
+        PersonOut: {
+            /** Groups */
+            groups: string[];
+            /** Shared */
+            shared: boolean;
+        };
+        /** MergeIn */
+        MergeIn: {
+            /** Gone */
+            gone: number;
+        };
+        /** SameOut */
+        SameOut: {
+            /** Name */
+            name: string;
+            /** Members */
+            members: number[];
+            /** Groups */
+            groups: string[];
+            /** Opens */
+            opens: string[];
+        };
+        /** SameIn */
+        SameIn: {
+            /** Members */
+            members: number[];
         };
         /** ChangeOut */
         ChangeOut: {
@@ -1489,6 +1688,26 @@ export interface operations {
             };
         };
     };
+    quits_api_groups_deleted_groups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletedRow"][];
+                };
+            };
+        };
+    };
     quits_api_groups_group: {
         parameters: {
             query?: never;
@@ -1508,6 +1727,26 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["GroupOut"];
                 };
+            };
+        };
+    };
+    quits_api_groups_delete_group: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pk: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -1559,6 +1798,52 @@ export interface operations {
             };
         };
     };
+    quits_api_groups_restore_group: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pk: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupOut"];
+                };
+            };
+        };
+    };
+    quits_api_groups_archive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pk: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Archive"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     quits_api_groups_replace_link: {
         parameters: {
             query?: never;
@@ -1607,6 +1892,28 @@ export interface operations {
             };
         };
     };
+    quits_api_groups_person: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pk: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonOut"];
+                };
+            };
+        };
+    };
     quits_api_groups_remove_member: {
         parameters: {
             query?: never;
@@ -1627,7 +1934,7 @@ export interface operations {
             };
         };
     };
-    quits_api_groups_rename_member: {
+    quits_api_groups_change_member: {
         parameters: {
             query?: never;
             header?: never;
@@ -1638,7 +1945,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["NameIn"];
+                "application/json": components["schemas"]["MemberChange"];
             };
         };
         responses: {
@@ -1649,6 +1956,96 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GroupOut"];
+                };
+            };
+        };
+    };
+    quits_api_groups_merge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pk: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MergeIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupOut"];
+                };
+            };
+        };
+    };
+    quits_api_groups_split_off: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pk: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    quits_api_groups_same_people: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SameOut"][];
+                };
+            };
+        };
+    };
+    quits_api_groups_join_up: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SameIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SameOut"][];
                 };
             };
         };

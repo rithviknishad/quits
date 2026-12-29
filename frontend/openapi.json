@@ -542,6 +542,37 @@
     ]
    }
   },
+  "/api/v1/groups/deleted": {
+   "get": {
+    "operationId": "quits_api_groups_deleted_groups",
+    "summary": "Deleted Groups",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/DeletedRow"
+         },
+         "title": "Response",
+         "type": "array"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "groups"
+    ],
+    "security": [
+     {
+      "Session": []
+     }
+    ]
+   }
+  },
   "/api/v1/groups/{pk}": {
    "get": {
     "operationId": "quits_api_groups_group",
@@ -569,6 +600,35 @@
       }
      }
     },
+    "tags": [
+     "groups"
+    ],
+    "security": [
+     {
+      "Session": []
+     }
+    ]
+   },
+   "delete": {
+    "operationId": "quits_api_groups_delete_group",
+    "summary": "Delete Group",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "pk",
+      "schema": {
+       "title": "Pk",
+       "type": "string"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "No Content"
+     }
+    },
+    "description": "Gone for everybody at once, and back again for KEEP_DELETED days if it was a mistake.",
     "tags": [
      "groups"
     ],
@@ -655,6 +715,84 @@
     "tags": [
      "groups"
     ],
+    "security": [
+     {
+      "Session": []
+     }
+    ]
+   }
+  },
+  "/api/v1/groups/{pk}/restore": {
+   "post": {
+    "operationId": "quits_api_groups_restore_group",
+    "summary": "Restore Group",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "pk",
+      "schema": {
+       "title": "Pk",
+       "type": "string"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/GroupOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "groups"
+    ],
+    "security": [
+     {
+      "Session": []
+     }
+    ]
+   }
+  },
+  "/api/v1/groups/{pk}/archive": {
+   "post": {
+    "operationId": "quits_api_groups_archive",
+    "summary": "Archive",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "pk",
+      "schema": {
+       "title": "Pk",
+       "type": "string"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "No Content"
+     }
+    },
+    "description": "Out of the way, only in this person's list. A new expense brings it back.",
+    "tags": [
+     "groups"
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Archive"
+       }
+      }
+     },
+     "required": true
+    },
     "security": [
      {
       "Session": []
@@ -749,8 +887,8 @@
   },
   "/api/v1/members/{pk}": {
    "patch": {
-    "operationId": "quits_api_groups_rename_member",
-    "summary": "Rename Member",
+    "operationId": "quits_api_groups_change_member",
+    "summary": "Change Member",
     "parameters": [
      {
       "in": "path",
@@ -781,12 +919,47 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/NameIn"
+        "$ref": "#/components/schemas/MemberChange"
        }
       }
      },
      "required": true
     },
+    "security": [
+     {
+      "Session": []
+     }
+    ]
+   },
+   "get": {
+    "operationId": "quits_api_groups_person",
+    "summary": "Person",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "pk",
+      "schema": {
+       "title": "Pk",
+       "type": "integer"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PersonOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "groups"
+    ],
     "security": [
      {
       "Session": []
@@ -812,10 +985,158 @@
       "description": "No Content"
      }
     },
-    "description": "Leave, or take somebody out. Only when they are quits: nobody disappears with a debt.",
     "tags": [
      "groups"
     ],
+    "security": [
+     {
+      "Session": []
+     }
+    ]
+   }
+  },
+  "/api/v1/members/{pk}/merge": {
+   "post": {
+    "operationId": "quits_api_groups_merge",
+    "summary": "Merge",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "pk",
+      "schema": {
+       "title": "Pk",
+       "type": "integer"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/GroupOut"
+        }
+       }
+      }
+     }
+    },
+    "description": "The same person twice in this group: everything of `gone` becomes this one's.",
+    "tags": [
+     "groups"
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/MergeIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "security": [
+     {
+      "Session": []
+     }
+    ]
+   }
+  },
+  "/api/v1/members/{pk}/split": {
+   "post": {
+    "operationId": "quits_api_groups_split_off",
+    "summary": "Split Off",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "pk",
+      "schema": {
+       "title": "Pk",
+       "type": "integer"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "No Content"
+     }
+    },
+    "description": "Not the same person as in the other groups after all.",
+    "tags": [
+     "groups"
+    ],
+    "security": [
+     {
+      "Session": []
+     }
+    ]
+   }
+  },
+  "/api/v1/people/same": {
+   "get": {
+    "operationId": "quits_api_groups_same_people",
+    "summary": "Same People",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/SameOut"
+         },
+         "title": "Response",
+         "type": "array"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "groups"
+    ],
+    "security": [
+     {
+      "Session": []
+     }
+    ]
+   },
+   "post": {
+    "operationId": "quits_api_groups_join_up",
+    "summary": "Join Up",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/SameOut"
+         },
+         "title": "Response",
+         "type": "array"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "groups"
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SameIn"
+       }
+      }
+     },
+     "required": true
+    },
     "security": [
      {
       "Session": []
@@ -1556,6 +1877,11 @@
       "title": "Name",
       "type": "string"
      },
+     "upi": {
+      "default": "",
+      "title": "Upi",
+      "type": "string"
+     },
      "passkeys": {
       "default": 0,
       "title": "Passkeys",
@@ -1574,6 +1900,7 @@
     "type": "object"
    },
    "MeIn": {
+    "description": "Your profile. It's the same in every group you're in.",
     "properties": {
      "name": {
       "anyOf": [
@@ -1587,6 +1914,18 @@
        }
       ],
       "title": "Name"
+     },
+     "upi": {
+      "anyOf": [
+       {
+        "maxLength": 300,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Upi"
      },
      "timezone": {
       "anyOf": [
@@ -1867,6 +2206,10 @@
        }
       ],
       "title": "Last At"
+     },
+     "archived": {
+      "title": "Archived",
+      "type": "boolean"
      }
     },
     "required": [
@@ -1876,7 +2219,8 @@
      "balance",
      "people",
      "seats",
-     "last_at"
+     "last_at",
+     "archived"
     ],
     "title": "GroupRow",
     "type": "object"
@@ -2150,12 +2494,17 @@
      "device": {
       "title": "Device",
       "type": "string"
+     },
+     "elsewhere": {
+      "title": "Elsewhere",
+      "type": "boolean"
      }
     },
     "required": [
      "id",
      "member",
-     "device"
+     "device",
+     "elsewhere"
     ],
     "title": "KnockSeen",
     "type": "object"
@@ -2214,6 +2563,18 @@
       "title": "Joined",
       "type": "boolean"
      },
+     "role": {
+      "title": "Role",
+      "type": "string"
+     },
+     "weight": {
+      "title": "Weight",
+      "type": "number"
+     },
+     "upi": {
+      "title": "Upi",
+      "type": "string"
+     },
      "balance": {
       "title": "Balance",
       "type": "integer"
@@ -2228,6 +2589,9 @@
      "name",
      "position",
      "joined",
+     "role",
+     "weight",
+     "upi",
      "balance",
      "left"
     ],
@@ -2456,6 +2820,45 @@
     "title": "GroupIn",
     "type": "object"
    },
+   "DeletedRow": {
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "by": {
+      "title": "By",
+      "type": "string"
+     },
+     "at": {
+      "format": "date-time",
+      "title": "At",
+      "type": "string"
+     },
+     "days": {
+      "title": "Days",
+      "type": "integer"
+     },
+     "mine": {
+      "title": "Mine",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "by",
+     "at",
+     "days",
+     "mine"
+    ],
+    "title": "DeletedRow",
+    "type": "object"
+   },
    "GroupChange": {
     "properties": {
      "name": {
@@ -2484,6 +2887,19 @@
     "title": "Version",
     "type": "object"
    },
+   "Archive": {
+    "properties": {
+     "on": {
+      "title": "On",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "on"
+    ],
+    "title": "Archive",
+    "type": "object"
+   },
    "NameIn": {
     "properties": {
      "name": {
@@ -2497,6 +2913,155 @@
      "name"
     ],
     "title": "NameIn",
+    "type": "object"
+   },
+   "MemberChange": {
+    "properties": {
+     "name": {
+      "anyOf": [
+       {
+        "maxLength": 40,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     },
+     "weight": {
+      "anyOf": [
+       {
+        "maximum": 99,
+        "minimum": 0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Weight"
+     },
+     "role": {
+      "anyOf": [
+       {
+        "enum": [
+         "admin",
+         "member"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Role"
+     },
+     "upi": {
+      "anyOf": [
+       {
+        "maxLength": 300,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Upi"
+     }
+    },
+    "title": "MemberChange",
+    "type": "object"
+   },
+   "PersonOut": {
+    "description": "One person, as far as whoever asks shares groups with them.",
+    "properties": {
+     "groups": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Groups",
+      "type": "array"
+     },
+     "shared": {
+      "title": "Shared",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "groups",
+     "shared"
+    ],
+    "title": "PersonOut",
+    "type": "object"
+   },
+   "MergeIn": {
+    "properties": {
+     "gone": {
+      "title": "Gone",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "gone"
+    ],
+    "title": "MergeIn",
+    "type": "object"
+   },
+   "SameOut": {
+    "properties": {
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "members": {
+      "items": {
+       "type": "integer"
+      },
+      "title": "Members",
+      "type": "array"
+     },
+     "groups": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Groups",
+      "type": "array"
+     },
+     "opens": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Opens",
+      "type": "array"
+     }
+    },
+    "required": [
+     "name",
+     "members",
+     "groups",
+     "opens"
+    ],
+    "title": "SameOut",
+    "type": "object"
+   },
+   "SameIn": {
+    "properties": {
+     "members": {
+      "items": {
+       "type": "integer"
+      },
+      "maxItems": 50,
+      "minItems": 2,
+      "title": "Members",
+      "type": "array"
+     }
+    },
+    "required": [
+     "members"
+    ],
+    "title": "SameIn",
     "type": "object"
    },
    "ChangeOut": {

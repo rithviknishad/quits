@@ -1,13 +1,15 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Camera, ChevronDown, CloudOff, Image as ImageIcon, Pencil, Plus, ReceiptText, Users } from "lucide-react";
+import { Camera, ChevronLeft, CloudOff, Image as ImageIcon, Pencil, Plus, ReceiptText } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Link, useLocation, useSearchParams } from "wouter";
 import { Busy, Oops, Trouble } from "@/components/page";
+import { PayBy } from "@/components/pay-by";
 import { paise, plain } from "@/lib/amount";
 import { api, ApiError, photoUrl, type Expense, type Me, type Scan } from "@/lib/api";
 import { giving, lower, money, people, upper } from "@/lib/format";
 import { remember } from "@/lib/last";
+import { addPasskey } from "@/lib/passkey";
 import { fromFile, type Shot } from "@/lib/photos";
 import * as queue from "@/lib/queue";
 import { forget, offer } from "@/lib/undo";
@@ -17,7 +19,7 @@ import { useTable, type TableHandle } from "@/stage/table";
 import { ByHand } from "./by-hand";
 import { DishView, Split } from "./expense";
 import { Actions, Bar, Hint, Say, Screen, Sum, useUrl, Word, Zoom, type Ctx, type Frame, type Show, type View } from "./frame";
-import { Chips, crowd, ExpenseRow, Invite, MANY } from "./group-parts";
+import { Chips, counts, crowd, ExpenseRow, Invite, MANY } from "./group-parts";
 
 export function Group({ id, me }: { id: string; me: Me }) {
   const qc = useQueryClient();
@@ -52,12 +54,12 @@ export function Group({ id, me }: { id: string; me: Me }) {
     if (depth.current) history.back();
     else setView({ at: "line" });
   }, []);
-  const wanted = query.get("e");
+  const wanted = query.get("e"), settling = query.get("settle");
   useEffect(() => {
-    if (!wanted) return;
+    if (!wanted && !settling) return;
     setQuery({}, { replace: true });
-    go({ at: "expense", id: wanted });
-  }, [wanted]); // eslint-disable-line
+    go(wanted ? { at: "expense", id: wanted } : { at: "settle" });
+  }, [wanted, settling]); // eslint-disable-line
 
   const fresh = useCallback(async () => {
     void qc.invalidateQueries({ queryKey: ["groups"] });
@@ -84,7 +86,7 @@ export function Group({ id, me }: { id: string; me: Me }) {
 
 // ---- the line: who gets back, who owes ---------------------------------------------------------------------
 
-function Line({ g, me, names, cash, go, fresh, children }: Ctx & { children: Show }) {
+function Line({ g, me, names, all, cash, go, fresh, children }: Ctx & { children: Show }) {
   const [focus, setFocus] = useState<number>();
   const [, nav] = useLocation();
   const q = queue.useQueue();
@@ -104,8 +106,8 @@ function Line({ g, me, names, cash, go, fresh, children }: Ctx & { children: Sho
   return children({
     bar: (
       <>
-        <Link href="/" className="-ml-1 flex min-h-11 min-w-0 flex-1 items-center gap-1 px-1 font-semibold" aria-label={`${g.name}. All groups`}><span className="truncate">{g.name}</span><ChevronDown className="text-soft-foreground size-4 shrink-0" /></Link>
-        <Link href={`/g/${g.id}/about`} aria-label="People, link and history" className="grid size-11 shrink-0 place-items-center rounded-full"><Users className="size-5.5" /></Link>
+        <Link href="/" aria-label="All groups" className="-ml-3 grid size-11 shrink-0 place-items-center rounded-full"><ChevronLeft className="size-6" /></Link>
+        <Link href={`/g/${g.id}/about`} aria-label={`${g.name}: people, link and settings`} className="flex min-h-11 min-w-0 flex-1 flex-col justify-center leading-tight"><span className="truncate font-semibold">{g.name}</span><span className="text-soft-foreground truncate text-sm">{all.length === 1 ? "Only you" : `${all.length} people`}</span></Link>
         <button type="button" disabled={!g.payments.length} onClick={() => go({ at: "settle" })} className="bg-muted-background disabled:text-soft-foreground h-10 shrink-0 rounded-full px-4 text-[0.9375rem] font-semibold disabled:bg-transparent">Settle up</button>
       </>
     ),
@@ -115,12 +117,18 @@ function Line({ g, me, names, cash, go, fresh, children }: Ctx & { children: Sho
     onTap: (id) => setFocus(focus === id || id === g.me ? undefined : id),
     bottom: (
       <>
-        {g.knocks.map((k) => (
-          <div key={k.id} role="alert" className="border-foreground flex flex-col gap-3 rounded-3xl border-2 p-4">
-            <p className="font-semibold">{k.member === g.me ? `Is this you, on ${article(k.device)}?` : `Is this ${names.get(k.member)}, on ${article(k.device)}?`}<span className="text-soft-foreground block text-sm font-normal">{k.member === g.me ? "It will see all your groups." : `Ask them first. Only this group opens there, and ${names.get(k.member)}'s old phone loses it.`}</span></p>
-            <div className="flex gap-2"><button type="button" className="big fill min-h-12 flex-1" disabled={knock.isPending} onClick={() => knock.mutate({ id: k.id, ok: true })}>Yes, let in</button><button type="button" className="big quiet min-h-12" disabled={knock.isPending} onClick={() => knock.mutate({ id: k.id, ok: false })}>No</button></div>
-          </div>
-        ))}
+        {g.knocks.map((k) => {
+          const name = names.get(k.member)!, mine = k.member === g.me;
+          const [ask, hint] = k.elsewhere ? [`Let ${name} in here too?`, `${name} has joined another group and is only a name in this one. They'd see all its expenses.`]
+            : mine ? [`Is this you, on ${article(k.device)}?`, "It will see all your groups."] : [`Is this ${name}, on ${article(k.device)}?`, `Ask them first. Only this group opens there, and ${name}'s old phone loses it.`];
+          return (
+            <div key={k.id} role="alert" className="border-foreground flex flex-col gap-3 rounded-3xl border-2 p-4">
+              <p className="font-semibold">{ask}<span className="text-soft-foreground block text-sm font-normal">{hint}</span></p>
+              <div className="flex gap-2"><button type="button" className="big fill min-h-12 flex-1" disabled={knock.isPending} onClick={() => knock.mutate({ id: k.id, ok: true })}>Yes, let in</button><button type="button" className="big quiet min-h-12" disabled={knock.isPending} onClick={() => knock.mutate({ id: k.id, ok: false })}>No</button></div>
+            </div>
+          );
+        })}
+        {!g.knocks.length && g.expenses.length > 0 && !me.passkeys && <KeepIn />}
         {(!!waiting.length || !!g.scans.length) && (
           <ul className="flex flex-col gap-2">
             {waiting.map((j) => (
@@ -156,6 +164,22 @@ function Line({ g, me, names, cash, go, fresh, children }: Ctx & { children: Sho
       </>
     ),
   });
+}
+
+/** Without a passkey, a cleared browser is a lost seat. Asked once, on this phone. */
+function KeepIn() {
+  const qc = useQueryClient();
+  const [shown, setShown] = useState(() => { try { return !localStorage.getItem("keep-in"); } catch { return false; } });
+  const later = () => { setShown(false); try { localStorage.setItem("keep-in", "asked"); } catch { /* a private window: nothing to keep */ } };
+  const add = useMutation({ mutationFn: addPasskey, onSuccess: (m) => { qc.setQueryData(["me"], m); later(); toast.success("Done. You can always get back in."); } });
+  if (!shown || !window.PublicKeyCredential) return null;
+  return (
+    <div className="bg-soft-background flex flex-col gap-3 rounded-3xl p-4">
+      <p className="font-semibold">Keep your seat<span className="text-soft-foreground block text-sm font-normal">Add a passkey, and you get back in with your face or finger, also on a new phone.</span></p>
+      <Oops error={add.error} />
+      <div className="flex gap-2"><button type="button" className="big fill min-h-12 flex-1" disabled={add.isPending} onClick={() => add.mutate()}>Add a passkey</button><button type="button" className="big quiet min-h-12" onClick={later}>Not now</button></div>
+    </div>
+  );
 }
 
 const article = (d: string) => (/^(a|e|i|o)/i.test(d) ? `an ${d}` : d === "another phone" || d === "phone" ? "another phone" : `a ${d}`);
@@ -303,7 +327,7 @@ function Asking({ g, names, all, cash, scan: first, lines, table, go, home, fres
         <Oops error={say.error} />
         <Actions>
           {q.kind === "there" && <button type="button" className="big fill flex-1" disabled={!pick.length || say.isPending} onClick={() => say.mutate({ who: pick })}>{pick.length ? upper(people(chosen, all)) : "Tap at least one face"}</button>}
-          {q.kind === "who" && <button type="button" className="big fill flex-1" disabled={!pick.length || say.isPending} onClick={() => say.mutate({ who: pick })}>{pick.length ? giving(chosen, all, cash(Math.round(q.amount / pick.length / 100) * 100)) : "Tap at least one face"}</button>}
+          {q.kind === "who" && <button type="button" className="big fill flex-1" disabled={!pick.length || say.isPending} onClick={() => say.mutate({ who: pick })}>{pick.length ? giving(chosen, all, Object.values(counts(g, pick)).every((c) => c === 1) ? cash(Math.round(q.amount / pick.length / 100) * 100) : "") : "Tap at least one face"}</button>}
           {q.kind === "tell" && <><button type="button" className="big quiet" disabled={say.isPending} onClick={() => say.mutate({})}>One by one</button><button type="button" className="big fill flex-1" disabled={!text.trim() || say.isPending} onClick={() => say.mutate({ text })}>{say.isPending ? "Thinking…" : "Split it"}</button></>}
           {q.options.map((o) => <button key={o.value} type="button" className="big quiet flex-1" disabled={say.isPending} onClick={() => say.mutate({ value: o.value })}>{o.label}</button>)}
         </Actions>
@@ -324,7 +348,7 @@ function Asking({ g, names, all, cash, scan: first, lines, table, go, home, fres
 
 // ---- becoming quits ----------------------------------------------------------------------------------------
 
-function Settle({ g, names, cash, go, home, fresh, table, children }: Ctx & { table: TableHandle; children: Show }) {
+function Settle({ g, me, names, cash, go, home, fresh, table, children }: Ctx & { table: TableHandle; children: Show }) {
   const mine = [...g.payments].sort((a, b) => Number(b.payer === g.me || b.to === g.me) - Number(a.payer === g.me || a.to === g.me) || b.amount - a.amount);
   const [chosen, setChosen] = useState<string>();
   const [other, setOther] = useState<string>();
@@ -362,6 +386,7 @@ function Settle({ g, names, cash, go, home, fresh, table, children }: Ctx & { ta
               {p === now && (
                 <div className="flex flex-col gap-3 px-2 pb-2">
                   {other !== undefined && <input autoFocus aria-label="How much was paid?" inputMode="decimal" value={other} onChange={(e) => setOther(e.target.value)} className="border-input h-12 rounded-2xl border bg-transparent px-4 font-semibold" />}
+                  <PayBy g={g} me={me} payee={g.members.find((m) => m.id === p.to)!} amount={amount} />
                   <Oops error={pay.error ?? undo.error} />
                   <div className="flex gap-2"><button type="button" className="big fill min-h-12 flex-1" disabled={pay.isPending || amount <= 0} onClick={() => pay.mutate()}>Mark as paid</button><button type="button" className="big quiet min-h-12" aria-pressed={other !== undefined} onClick={() => setOther(other === undefined ? String(now.amount / 100) : undefined)}>Other amount</button></div>
                 </div>

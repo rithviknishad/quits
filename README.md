@@ -10,6 +10,7 @@ Photograph the bill. The split comes up.
 - **Everything works by hand too.** How much, what for, save. Type what somebody pays and the others share the rest. A switch in Settings turns Claude off altogether.
 - **It knows who usually comes along.** In a group of twenty it starts with the few who were out together, going by the last expenses.
 - **Settle up** with the fewest payments there can be. Then you're quits.
+- **Pay by UPI.** Everybody has one profile with their UPI ID, in all their groups. The one who is owed shows a code with the amount in it, or the other copies the ID.
 - **Friends join with one tap.** They open the group's link and tap their name. No store, no email, no password.
 - **No ads,** no premium, no categories to pick.
 
@@ -43,6 +44,10 @@ Does it read well? `docker exec -i quits python manage.py try_reading < bill.jpg
 
 - **The link is the key to a group.** Whoever has it can join and see the group's expenses. Anybody in the group can replace it.
 - **A name belongs to the first phone that taps it.** Another phone has to be let in, from the first one or by somebody in the group. Somebody else can only let it into that one group.
+- **One person is one profile,** also in groups they haven't joined. Joining one group never opens another: somebody in the other one has to say yes.
+- **A UPI ID is changed only by whoever it belongs to,** and all their groups see that it changed. An admin can note one for somebody who hasn't joined yet.
+- **Admins** rename and delete the group, replace its link, choose admins, merge two names, and take people out. Whoever starts a group is one. Everybody else can do everything with money, and leave when they are quits.
+- **Deleting** always asks, and says what isn't settled. For 30 days an admin can bring the group back, then it's gone with its photos.
 - **To Anthropic** go the photos, without location or other metadata, the names in the group and the sentences people type. Balances and other expenses never do.
 
 ## From Settle Up
@@ -60,6 +65,7 @@ Does it read well? `docker exec -i quits python manage.py try_reading < bill.jpg
 | `backend/quits/readers/` | The only place that names an AI vendor |
 | `backend/quits/scans.py` | From a photo or a sentence to a saved expense |
 | `backend/quits/ledger.py` | Everything that changes money, and the history |
+| `backend/quits/people.py` | Profiles, roles, merging, deleting: who may do what |
 | `frontend/src/stage/` | The table: one set of faces that moves between the line, the bill and the plate |
 | `frontend/src/screens/group.tsx` | The table's views: the line, questions about a photo, settling up |
 | `frontend/src/screens/by-hand.tsx`, `expense.tsx` | Adding by hand, and changing every part of an expense |

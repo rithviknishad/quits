@@ -368,6 +368,8 @@ def test_a_stranger_sees_nothing(trip, stranger, reader):
         ("get", f"/api/v1/scans/{s['id']}"), ("post", f"/api/v1/scans/{s['id']}/answer", {"question": "x"}),
         ("post", f"/api/v1/scans/{s['id']}/retry"), ("delete", f"/api/v1/scans/{s['id']}"), ("get", f"/api/v1/photos/{photo}"),
         ("post", f"/api/v1/knocks/{knock}/answer", {"ok": True}), ("get", f"/api/v1/knocks/{knock}"),
+        ("delete", g), ("post", f"{g}/restore"), ("post", f"{g}/archive", {"on": True}), ("get", f"/api/v1/members/{member}"),
+        ("post", f"/api/v1/members/{member}/merge", {"gone": member}), ("post", f"/api/v1/members/{member}/split"),
     ]  # fmt: skip
     for method, url, *body in calls:
         for client, status in ((stranger, 404), (Client(), 401)):
@@ -432,10 +434,10 @@ def test_a_second_phone_let_in_by_yourself(trip):
     assert Client().get(f"/api/v1/knocks/{k['id']}").status_code == 404  # only the phone that knocked
     asha = client_for(trip.asha)
     assert asha.get(trip.url).json()["knocks"] == [
-        {"id": k["id"], "member": trip.seats["Asha"], "device": "iPhone"}
+        {"id": k["id"], "member": trip.seats["Asha"], "device": "iPhone", "elsewhere": False}
     ]
     other = Group.objects.create(name="Flat")
-    Member.objects.create(group=other, user=trip.asha, name="Asha", position=0)
+    ledger.seat(other, "Asha", trip.asha)
     asha.post(f"/api/v1/knocks/{k['id']}/answer", {"ok": True}, **J)
     assert phone.get(f"/api/v1/knocks/{k['id']}").json()["state"] == "in"
     assert len(phone.get("/api/v1/groups").json()) == 2  # it is Asha, so all her groups are there
@@ -443,7 +445,7 @@ def test_a_second_phone_let_in_by_yourself(trip):
 
 def test_somebody_else_can_only_vouch_for_this_group(trip):
     other = Group.objects.create(name="Flat")
-    Member.objects.create(group=other, user=trip.asha, name="Asha", position=0)
+    ledger.seat(other, "Asha", trip.asha)
     phone, url = Client(), f"/api/v1/join/{trip.group.link}"
     k = phone.post(f"{url}/knock", {"member": trip.seats["Asha"]}, **J).json()
     trip.api.post(f"/api/v1/knocks/{k['id']}/answer", {"ok": True}, **J)
